@@ -355,7 +355,7 @@ export function Sessions({
    */
   const [blocked, setBlocked] = useState<{ place: string; session: string; there: Elsewhere | null; left: boolean } | null>(null)
   /** What each view turned out to be: a view of a background session, a copy, or one resumed unchecked. */
-  const [hows, setHows] = useState<Record<number, { background?: Elsewhere; copyOf?: Elsewhere; unchecked?: 'too-old' | 'failed'; refused?: string[] }>>({})
+  const [hows, setHows] = useState<Record<number, { background?: Elsewhere; copyOf?: Elsewhere; unchecked?: 'too-old' | 'failed'; leftOut?: string[] }>>({})
   /**
    * Views whose session runs in a folder the project has since left (renamed or moved): where the
    * project is now, as the server said it, by view number. And the ones the person dismissed the
@@ -629,7 +629,7 @@ export function Sessions({
     if (heard.moved !== undefined) setMoves((all) => ({ ...all, [one.n]: heard.moved ?? null }))
     if (heard.folders) setRefolded((all) => ({ ...all, [one.n]: heard.folders === 'changed' }))
     else if (heard.opened) setRefolded((all) => ({ ...all, [one.n]: false }))
-    if (heard.opened) setHows((all) => ({ ...all, [one.n]: { background: heard.background, copyOf: heard.copyOf, unchecked: heard.unchecked, refused: heard.refused } }))
+    if (heard.opened) setHows((all) => ({ ...all, [one.n]: { background: heard.background, copyOf: heard.copyOf, unchecked: heard.unchecked, leftOut: heard.leftOut } }))
     if (heard.typed || heard.exists) setViews((all) => all.map((each) => (each.n === one.n && !each.kept ? { ...each, kept: true } : each)))
     const session = heard.session
     if (session) {

@@ -325,7 +325,7 @@ export const LEFT_OUT = 'folders left out'
  * word beside its label in the corner, and the sentence behind it.
  */
 export function standingWords(
-  how: { background?: Elsewhere; copyOf?: Elsewhere; unchecked?: 'too-old' | 'failed'; refused?: string[] } | undefined,
+  how: { background?: Elsewhere; copyOf?: Elsewhere; unchecked?: 'too-old' | 'failed'; leftOut?: string[] } | undefined,
   program: string,
   now: number,
 ): { word: string; means: string } | null {
@@ -344,6 +344,6 @@ export function standingWords(
           : `Resumed without checking whether it is already open somewhere else: which process holds it could not be asked.`,
     }
   }
-  if (how?.refused?.length) return { word: LEFT_OUT, means: `Not given to this session: ${how.refused.join(' ')}` }
+  if (how?.leftOut?.length) return { word: LEFT_OUT, means: `Not given to this session: ${how.leftOut.join(' ')}` }
   return null
 }

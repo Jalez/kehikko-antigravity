@@ -3463,7 +3463,7 @@ describe('the project’s other folders (“Other folders sessions may work in�
     expect(run.folders).toEqual([one])
     expect(w.ptys[0]!.args.join(' ')).not.toContain(secret)
     const why = `${secret} is where your keys or accounts are kept; sessions are not given it.`
-    expect(viewer.said[0]).toMatchObject({ refused: [why] })
+    expect(viewer.said[0]).toMatchObject({ leftOut: [why] })
     expect(viewer.out).toContain(why)
     expect(w.logged.some((line) => line.includes(why))).toBe(true)
   })
