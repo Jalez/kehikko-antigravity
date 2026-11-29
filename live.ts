@@ -19,10 +19,11 @@ import { isKehikkoKey, kehikkoOf, placeKey, sortedParts, type Kehikko } from './
 import { readSpace, type SpaceStep } from './spaces.ts'
 import { cutOffs, cutOffWords, lastPrompt, midTurn, type CutOff } from './cutoff.ts'
 import { LABEL_CHARS, PROGRAM, TELLS, headOf, home, learnSession, learnTitle, oscEvents, recordFile, sessionName, vouch, type Active, type ActiveStatus, type HookGroup, type Program, type Running, type State } from './program.ts'
-import { PLACE_TOKEN, assign, attach, born, byToken, follow, homeOf, isDetached, markSession, markSessions, note, projectRoot, readPlaces, readSettings, recordedIds, sighted, stayDetached, tokenFor, type NamedPlace, type PlaceEntry, type Places, type SessionEntry } from './record.ts'
+import { PLACE_TOKEN, assign, attach, born, byToken, follow, homeOf, isDetached, markSession, markSessions, note, projectRoot, readPlaces, readRefusedFolders, readSettings, recordedIds, sighted, stayDetached, tokenFor, type NamedPlace, type PlaceEntry, type Places, type SessionEntry } from './record.ts'
 import { GUARD_MATCHER, GUARD_TIMEOUT, contextScriptIn, guardScriptIn, removeKit, sessionKit, sweepKits, writeHooks, writeSettings, writeUnguarded } from './skills.ts'
 import { WorkQueueLookup, askedProviders, type FindProviders } from './workQueue.ts'
-import { extraFolders, folderFlags, sessionFlags } from './settings.ts'
+import { extraFolders, folderFlags, refusedLine } from './folders.ts'
+import { sessionFlags } from './settings.ts'
 import { configDirOf, freshToken, hostDoors, onStartingHost, withOwnDoor, hostPlace, type DoorsAsked, type HostPlace, type SessionDoor } from './doorConfig.ts'
 import { readPlaceKey } from './place.ts'
 import { type Found, type Told } from './research.ts'
@@ -678,10 +679,12 @@ export interface Run {
   /** The doors it was started with, by module id: what "Restart to load …" compares against. */
   doors: SessionDoor[]
   /**
-   * The project's other folders it was started with (`--add-dir`, settings.ts `extraFolders`): what
+   * The project's other folders it was started with (`--add-dir`, folders.ts `extraFolders`): what
    * "applies when the session restarts" compares against. Absent for a run started with none.
    */
   folders?: string[]
+  /** Why folders on the project's list were not given to it when it was started (folders.ts `refusedFolders`). */
+  leftOut?: string[]
   /** Its `--mcp-config` file, removed when the process ends. */
   config: string | null
   /** Its own folder (`sessionKit` in skills.ts: its skills and its context hook), removed when the process ends. */
@@ -2499,7 +2502,7 @@ export class Runs {
    */
   foldersChanged(run: Run): boolean {
     if (run.what !== 'session' || run.ended || run.joined || !run.pty) return false
-    const now = extraFolders(readSettings(run.projectPath), run.cwd || run.projectPath)
+    const now = extraFolders(readSettings(run.projectPath).folders, run.cwd || run.projectPath)
     const had = run.folders ?? []
     return now.length !== had.length || now.some((one, n) => one !== had[n])
   }
@@ -2749,7 +2752,8 @@ export class Runs {
       }
     }
     /* The folders beside the project the person gave this project's sessions (settings.ts): read as the project is, without asking file by file. */
-    const folders = extraFolders(settings, projectPath)
+    const folders = extraFolders(settings.folders, projectPath)
+    const refused = readRefusedFolders(projectPath)
     const args = [
       ...(settled ? this.program.resume(settled, undefined, line) : this.program.fresh(id, undefined, brief)),
       /* Its own folder as a workspace root: its hooks, doors and skills; and its status line, for this one process. */
@@ -2827,6 +2831,7 @@ export class Runs {
       token,
       doors,
       ...(folders.length ? { folders } : {}),
+      ...(refused.length ? { leftOut: refused } : {}),
       config: null,
       plugin: kit?.dir ?? null,
       owned: false,
@@ -2844,6 +2849,10 @@ export class Runs {
     if (unchecked) {
       this.log(`antigravity: ${settled} was resumed without asking whether it is open elsewhere — ${unchecked === 'too-old' ? 'this copy cannot be asked' : 'the asking failed'}`)
       run.screen.write(uncheckedLine(this.program.name, unchecked))
+    }
+    if (refused.length) {
+      this.log(`antigravity: ${settled ?? id} was started without folders on its project's list — ${refused.join(' ')}`)
+      run.screen.write(refusedLine(refused))
     }
     this.recount(projectPath)
     if (settled) this.remember(run, asked.place)
@@ -3003,6 +3012,7 @@ export class Runs {
       ...(run.joined && !run.owned ? { background: elsewhereOf(run.joined) } : {}),
       ...(run.copyOf ? { copyOf: elsewhereOf(run.copyOf) } : {}),
       ...(run.unchecked ? { unchecked: run.unchecked } : {}),
+      ...(run.leftOut ? { leftOut: run.leftOut } : {}),
       /* The project's folder was renamed while it ran: the program still has the old one. */
       ...(run.what === 'session' && movedWord(run).moved ? movedWord(run) : {}),
       /* The person changed the project's other folders since it started: they apply when it restarts. */

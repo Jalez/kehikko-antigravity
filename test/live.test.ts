@@ -3448,6 +3448,26 @@ describe('the project’s other folders (“Other folders sessions may work in�
     expect(pty.args.join(' ')).not.toMatch(/dangerously|sandbox|--mode auto/)
   })
 
+  test('a refused folder that was saved is left out, and said: in the terminal, the log and to the page', async () => {
+    const dir = project()
+    const one = project()
+    const secret = join(process.env.HOME!, '.claude', 'x')
+    const { ok, value } = writeSettings(dir, { ...readSettings(dir), folders: [one] }) as { ok: true; value: object }
+    expect(ok).toBe(true)
+    /* As a module before the list refused it, or a hand, left it in the file. */
+    writeFileSync(join(dir, '.kehikot', 'antigravity', 'settings.json'), JSON.stringify({ ...value, folders: [one, secret] }))
+    const w = world()
+    const viewer = new Watcher()
+    const run = (await w.runs.open(ask(dir, null), viewer)) as Run
+    await settle()
+    expect(run.folders).toEqual([one])
+    expect(w.ptys[0]!.args.join(' ')).not.toContain(secret)
+    const why = `${secret} is where your keys or accounts are kept; sessions are not given it.`
+    expect(viewer.said[0]).toMatchObject({ leftOut: [why] })
+    expect(viewer.out).toContain(why)
+    expect(w.logged.some((line) => line.includes(why))).toBe(true)
+  })
+
   test('none, when none are set; and a folder that is gone is left out', async () => {
     const dir = project()
     const gone = join(project(), 'gone')

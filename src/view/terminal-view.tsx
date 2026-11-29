@@ -96,6 +96,8 @@ export interface Said {
   copyOf?: Elsewhere
   /** The session was resumed without the program having been asked whether it runs elsewhere, and why. */
   unchecked?: 'too-old' | 'failed'
+  /** Why folders on the project's list were not given to the session when it was started, a sentence each. */
+  leftOut?: string[]
   /**
    * The project's folder was renamed while the session ran: where it is now, or null when the
    * program runs in its project's folder. Said on opening and when the server follows a rename.

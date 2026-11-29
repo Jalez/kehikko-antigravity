@@ -7,7 +7,8 @@ import { settingsDeclarationSchema } from 'kehikot-module-protocol'
 
 import { MANIFEST, TICKET, answer, hostCheck } from '../doors.ts'
 import { readSettings, writeSettings } from '../record.ts'
-import { DEFAULTS, SETTINGS, extraFolders, folderFlags, folderIssue, sessionFlags, settingIssue, settingsOf } from '../settings.ts'
+import { extraFolders, folderFlags, folderIssue } from '../folders.ts'
+import { DEFAULTS, SETTINGS, sessionFlags, settingIssue, settingsOf } from '../settings.ts'
 
 /**
  * Antigravity's settings at its door for the host (protocol 2.15.0): "Resume conversations cut off by a
@@ -214,16 +215,16 @@ describe('other folders sessions may work in', () => {
     const away = join(here, '..', 'away')
     expect(settingsOf({ folders: [here, away, '/', HOME, 'x', 7] }).folders).toEqual([])
     expect(settingsOf({ folders: [here, away, '/', HOME, 'x'] }).folders).toEqual([here, away])
-    expect(extraFolders({ folders: [here, away] }, project)).toEqual([here])
+    expect(extraFolders([here, away], project)).toEqual([here])
     mkdirSync(away)
     made.push(away)
-    expect(extraFolders(settingsOf({ folders: [here, away] }), project)).toEqual([here, away])
+    expect(extraFolders(settingsOf({ folders: [here, away] }).folders, project)).toEqual([here, away])
   })
 
   test('the project itself, or a folder inside it, is not added again', () => {
     const inside = join(project, 'sub')
     mkdirSync(inside)
-    expect(extraFolders({ folders: [project, inside] }, project)).toEqual([])
+    expect(extraFolders([project, inside], project)).toEqual([])
   })
 
   test('each folder is one more --add-dir, and the other settings’ flags are unchanged', () => {
