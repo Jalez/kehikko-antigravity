@@ -174,6 +174,23 @@ describe('bring', () => {
     expect(held).toEqual([[dir, A, named(WRITING)]])
   })
 
+  test('the handle `start` answered stands for the conversation it started', async () => {
+    const dir = project()
+    const w = world()
+    await w.runs.task(dir, named(REVIEW), 'do it', 'Do it', undefined, '77777777-7777-4777-8777-777777777777')
+    expect(w.runs.sessionOf('77777777-7777-4777-8777-777777777777')).toBe(REAL)
+    const said = bringConversation({ project: dir, session: '77777777-7777-4777-8777-777777777777', to: WRITING, from: REVIEW }, needs({ sessionOf: (asked) => w.runs.sessionOf(asked), runsIn: () => true }))
+    expect(said).toMatchObject({ outcome: 'brought', place: WRITING })
+    expect(homeOf(read(dir), REAL)).toBe(placeKey(named(WRITING)))
+    w.runs.endAll()
+  })
+
+  test('a reason is clipped to what the host reads', () => {
+    const said = bringConversation({ project: `/${'x'.repeat(900)}`, session: A, to: WRITING, from: null }, needs())
+    expect(said.outcome).toBe('declined')
+    expect(said.why.length).toBeLessThanOrEqual(400)
+  })
+
   test('a conversation the project never had is no such session', () => {
     const dir = project()
     writeConversation(B)
@@ -299,6 +316,12 @@ describe('only the host is answered', () => {
       expect((await ADOPT(request, info(request)))?.status).toBe(403)
     }
     expect(asked).toBe(0)
+  })
+
+  test('a body too large is refused', async () => {
+    const door = adoptDoor(() => needs(), (async () => ({ ok: true })) as unknown as typeof vouchHost)
+    const request = post(ROUTES.start, { project: '/x', brief: 'b'.repeat(300 * 1024), place: null, title: 't' })
+    expect((await door(request, info(request)))?.status).toBe(413)
   })
 
   test('a pass the host minted is answered; anything else is left to the doors', async () => {

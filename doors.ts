@@ -105,6 +105,7 @@ export const ADOPT = adoptDoor(() => {
     },
     holding: (project, session, place) => held(project, session) && runs.holding(session, place),
     runsIn: held,
+    sessionOf: (asked) => runs.sessionOf(asked),
     told: (project, assigned) => runs.told(project, assigned),
     task: (project, place, brief, title, id) => runs.task(project, place, brief, title, undefined, id),
   }

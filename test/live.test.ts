@@ -1678,7 +1678,7 @@ describe('the activity list a page passes to the host', () => {
       const secret = secretOf(w.ptys[0]!)
       const hear = (event: string) => w.runs.heard(B, secret, event)
       hear('PreInvocation')
-      return { dir, w, lists_, run, viewer, hear, row: () => lists_.at(-1)!.find((one) => one.id === B) }
+      return { dir, w, lists_, run, viewer, hear, row: () => lists_.at(-1)!.find((one) => one.id === B), decisionRow: () => lists_.at(-1)!.find((one) => one.id === `${B}:decision`) }
     }
 
     test('declared done is a done item; research names its event', async () => {
@@ -1693,27 +1693,70 @@ describe('the activity list a page passes to the host', () => {
       expect(row()).toMatchObject({ state: 'done', label: 'Protocol audit', event: 'research-complete' })
     })
 
-    test('a decision is attention, shows the question, carries it for the Inbox, and goes when the next turn starts', async () => {
-      const { w, run, hear, row, dir } = await going()
+    test('a decision is attention, shows the question and carries it for the Inbox, as an item of its own', async () => {
+      const { w, run, hear, row: turnRow, decisionRow: row, dir } = await going()
       expect(w.runs.tellFinished(run.token!, 'needs-decision', 'Force-push the rebased branch to origin?')).toContain('Force-push')
       hear('Stop')
       expect(row()).toMatchObject({ state: 'attention', event: 'needs-decision', label: 'Force-push the rebased branch to origin?', question: { text: 'Force-push the rebased branch to origin?', to: { module: 'kehikot.antigravity', session: B } }, project: dir })
       /* The other report of the same turn's end (OSC 7501 `done`) changes nothing. */
       hear('OscDone')
       expect(row()).toMatchObject({ state: 'attention', event: 'needs-decision' })
-      /* The person answers (typed, or delivered from the Inbox): the next turn withdraws it. */
-      hear('PreInvocation')
-      expect(row()).toMatchObject({ state: 'working' })
-      expect(row()!.question).toBeUndefined()
-      hear('Stop')
-      expect(row()).toMatchObject({ state: 'attention', event: 'stalled' })
+      /* The turn that asked it is that item, said once. */
+      expect(turnRow()).toBeUndefined()
     })
 
     test('a decision’s choices are on its question, addressed to the session', async () => {
-      const { w, run, hear, row } = await going()
+      const { w, run, hear, decisionRow: row } = await going()
       w.runs.tellFinished(run.token!, 'needs-decision', 'Which branch?', ['main', 'release'])
       hear('Stop')
       expect(row()!.question).toEqual({ text: 'Which branch?', choices: ['main', 'release'], to: { module: 'kehikot.antigravity', session: B } })
+    })
+
+    test('a decision stays through the turns that follow until the person answers', async () => {
+      const { w, run, hear, row, decisionRow } = await going()
+      w.runs.tellFinished(run.token!, 'needs-decision', 'Merge now?', ['yes', 'no'])
+      hear('Stop')
+      /* A module's note typed into it (a Queue report) wakes it, and that turn ends some other way: the question stays. */
+      w.later(60_000)
+      expect(w.runs.deliver(B, '⟦Queue · report #1⟧ Run "bun test" passed')).toBe(true)
+      hear('PreInvocation')
+      expect(row()).toMatchObject({ state: 'working' })
+      expect(decisionRow()).toMatchObject({ state: 'attention', label: 'Merge now?' })
+      w.runs.tellFinished(run.token!, 'done', 'read the report')
+      hear('Stop')
+      expect(decisionRow()).toMatchObject({ state: 'attention', label: 'Merge now?', question: { text: 'Merge now?', choices: ['yes', 'no'] } })
+      expect(row()).toMatchObject({ state: 'done' })
+      /* The person types an answer and sends it: it goes. */
+      w.later(60_000)
+      w.runs.type(run, 'yes\r')
+      expect(run.decision).toBeNull()
+      expect(decisionRow()).toBeUndefined()
+    })
+
+    test('a reply the person sends from the Inbox answers a decision; a newer decision replaces it', async () => {
+      const { w, run, hear, decisionRow } = await going()
+      w.runs.tellFinished(run.token!, 'needs-decision', 'Which branch?')
+      hear('Stop')
+      hear('PreInvocation')
+      w.runs.tellFinished(run.token!, 'needs-decision', 'Which remote?')
+      hear('Stop')
+      expect(decisionRow()).toMatchObject({ label: 'Which remote?' })
+      w.later(60_000)
+      expect(w.runs.deliver(B, '⟦Your person via Kehikot · reply⟧ origin')).toBe(true)
+      expect(decisionRow()).toBeUndefined()
+    })
+
+    test('a conversation placed after it started keeps its decision through its later turns too', async () => {
+      const { dir, w, lists_ } = await going()
+      assign(dir, HERE, A)
+      const token = tokenFor(dir, A, freshToken)!
+      expect(w.runs.tellAdopted(token, 'needs-decision', 'Ship it?', ['yes', 'no'])).not.toBeNull()
+      const rows = () => lists_.at(-1)!.filter((one) => one.id === A || one.id === `${A}:decision`)
+      expect(rows()).toEqual([expect.objectContaining({ id: `${A}:decision`, state: 'attention', label: 'Ship it?', question: expect.objectContaining({ text: 'Ship it?' }) })])
+      w.runs.tellAdopted(token, 'done', 'checked the queue')
+      expect(rows().map((one) => one.id).sort()).toEqual([A, `${A}:decision`])
+      w.runs.tellAdopted(token, 'needs-decision', 'Ship it now?')
+      expect(rows().find((one) => one.id === `${A}:decision`)).toMatchObject({ label: 'Ship it now?' })
     })
 
     test('a decision on nobody’s screen is noticed as the question', async () => {
@@ -2050,6 +2093,18 @@ describe('a conversation’s place, on every Kehikot door (protocol 2.4.0)', () 
     await none.runs.open(ask(project(), null, KEYED), new Watcher())
     expect(none.ptys[0]!.args).toEqual([])
     expect(none.logged.join('\n')).toContain('no host gave this session its doors')
+  })
+
+  test('a session given its own door, when the host lists none of this module’s, has the doors it would be given now', async () => {
+    const w = world({
+      configures: true,
+      host: 'http://127.0.0.1:4180',
+      configBase: project(),
+      doors: async (one) => [{ module: 'kehikko', name: 'kehikko', url: `http://127.0.0.1:4180/mcp?kehikot-place=${one.token}`, transport: 'http' }],
+    })
+    const run = (await w.runs.open(ask(project(), null, KEYED), new Watcher())) as Run
+    expect(run.doors.some((door) => door.module === 'kehikot.antigravity')).toBe(true)
+    expect(await w.runs.doorsChanged(B)).toEqual({ added: [], removed: [] })
   })
 
   test('a module added to the kehikko is a door the running session lacks', async () => {
