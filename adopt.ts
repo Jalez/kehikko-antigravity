@@ -1,5 +1,6 @@
 import {
   CONVERSATION_MATCHES,
+  LIMITS,
   agentTaskStartParams,
   conversationsBringParams,
   conversationsFindParams,
@@ -11,7 +12,7 @@ import {
   type ConversationsBringResult,
   type ConversationsFindParams,
 } from 'kehikot-module-protocol'
-import { acceptTask, vouchHost, type Before } from 'kehikot-module-protocol/serve'
+import { acceptTask, readJsonRequest, vouchHost, type Before } from 'kehikot-module-protocol/serve'
 
 import { freshToken } from './doorConfig.ts'
 import { ID } from './manifest.ts'
@@ -53,6 +54,9 @@ import { assign, disconnect, homeOf, projectRoot, readPlaces, tokenFor, type Nam
 
 export const ROUTES = { find: '/api/conversations/find', bring: '/api/conversations/bring', start: '/api/tasks/start' } as const
 
+/** The largest body read: a brief is up to 32 000 characters, and JSON may spell each in six bytes. */
+const MOST_BODY = 256 * 1024
+
 /** What these need of the rest of the module; the server's are in `adoptDoor`, a test stands its own in. */
 export interface AdoptNeeds {
   program: Program
@@ -60,6 +64,8 @@ export interface AdoptNeeds {
   running(): Promise<Set<string>>
   /** Whether a run here holds this conversation in its project; then it takes `place` at once (`holding` in live.ts). */
   holding(project: string, session: string, place: NamedPlace | null): boolean
+  /** The conversation an id stands for, when it is a handle `start` answered (`Runs.sessionOf`). */
+  sessionOf?(asked: string): string
   /** Whether a run here holds this conversation in this project. */
   runsIn(project: string, session: string): boolean
   /** The record changed: pages read their lists again; `assigned` puts it on screen at its place. */
@@ -132,11 +138,12 @@ export async function findConversations(params: ConversationsFindParams, needs: 
 
 /** `bring`: a compare-and-set of one conversation's place. */
 export function bringConversation(params: ConversationsBringParams, needs: AdoptNeeds): ConversationsBringResult {
-  const result = (outcome: ConversationsBringResult['outcome'], more: Partial<ConversationsBringResult> = {}): ConversationsBringResult => ({ outcome, place: null, resumed: false, why: '', ...more })
+  const result = (outcome: ConversationsBringResult['outcome'], more: Partial<ConversationsBringResult> = {}): ConversationsBringResult => ({ outcome, place: null, resumed: false, ...more, why: (more.why ?? '').slice(0, LIMITS.REASON) })
   const root = projectRoot(params.project)
   if (!root.ok) return result('declined', { why: root.error })
   const project = root.value
-  const id = params.session
+  /* A handle `start` answered (protocol 2.99.0) stands for the conversation it started. */
+  const id = needs.sessionOf?.(params.session) ?? params.session
   if (!needs.program.isId(id)) return result('no-such-session', { why: 'That is not an Antigravity conversation’s id.' })
   const read = readPlaces(project)
   if (!read.ok) return result('declined', { why: read.error })
@@ -207,12 +214,9 @@ export function adoptDoor(needs: () => AdoptNeeds, vouch: typeof vouchHost = vou
     if (request.method.toUpperCase() !== 'POST') return json({ ok: false, error: 'this door takes POST' }, 405)
     const vouched = await vouch(request.headers)
     if (!vouched.ok) return json({ ok: false, error: vouched.why }, 403)
-    let body: unknown
-    try {
-      body = await request.json()
-    } catch {
-      return json({ ok: false, error: 'the body must be JSON' }, 400)
-    }
+    const read = await readJsonRequest(request, { maxBytes: MOST_BODY })
+    if (!read.ok) return json({ ok: false, error: read.error }, read.status)
+    const body = read.body
     if (path === ROUTES.find) {
       const parsed = conversationsFindParams.safeParse(body)
       if (!parsed.success) return json({ ok: false, error: 'that is not a find request' }, 400)

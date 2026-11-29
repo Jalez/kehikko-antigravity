@@ -18,7 +18,7 @@ import { contextOf, readStatus, type Context, type StatusSaid } from './meter.ts
 import { isKehikkoKey, kehikkoOf, placeKey, sortedParts, type Kehikko } from './place.ts'
 import { readSpace, type SpaceStep } from './spaces.ts'
 import { PERSON_FRAME, cutOffs, cutOffWords, lastPrompt, midTurn, type CutOff } from './cutoff.ts'
-import { LABEL_CHARS, PROGRAM, TELLS, headOf, home, learnSession, learnTitle, oscEvents, recordFile, sessionName, vouch, type Active, type ActiveStatus, type HookGroup, type Program, type Running, type State } from './program.ts'
+import { LABEL_CHARS, PROGRAM, TELLS, headOf, home, learnSession, learnedSession, learnTitle, oscEvents, recordFile, sessionName, vouch, type Active, type ActiveStatus, type HookGroup, type Program, type Running, type State } from './program.ts'
 import { PLACE_TOKEN, assign, attach, born, byToken, follow, homeOf, isDetached, markSession, markSessions, note, projectRoot, readPlaces, readRefusedFolders, readSettings, recordedIds, sighted, stayDetached, tokenFor, type NamedPlace, type PlaceEntry, type Places, type SessionEntry } from './record.ts'
 import { GUARD_MATCHER, GUARD_TIMEOUT, contextScriptIn, guardScriptIn, removeKit, sessionKit, sweepKits, writeHooks, writeSettings, writeUnguarded } from './skills.ts'
 import { WorkQueueLookup, askedProviders, type FindProviders } from './workQueue.ts'
@@ -2214,6 +2214,14 @@ export class Runs {
       if (run.what === 'session' && (run.id === id || run.settled === id)) return run
     }
     return null
+  }
+
+  /**
+   * The conversation an id stands for: the handle `start` answered (protocol 2.99.0) is its run's own
+   * id, and the conversation's is the one its program gave it. Any other id is itself.
+   */
+  sessionOf(asked: string): string {
+    return this.find(asked)?.settled ?? learnedSession(asked) ?? asked
   }
 
   /** The sessions running now, oldest first. */

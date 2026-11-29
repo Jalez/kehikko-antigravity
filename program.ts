@@ -435,6 +435,9 @@ export function learnSession(opened: string, session: string): void {
   while (LEARNED.size > 1024) LEARNED.delete(LEARNED.keys().next().value!)
 }
 
+/** The conversation a run's own id was said to be (`learnSession`), or null. */
+export const learnedSession = (opened: string): string | null => LEARNED.get(opened) ?? null
+
 /** A session of this module's said it is on `session`, during a turn: it exists. */
 export function vouch(session: string): void {
   if (SESSION_ID.test(session)) VOUCHED.add(session)
