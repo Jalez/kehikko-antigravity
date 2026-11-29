@@ -314,7 +314,7 @@ export function elsewhereSaid(program: string, label: string, there: Elsewhere |
 export const LEAVE = { word: 'Leave it', means: 'Nothing is started here, and the other process is not touched.' }
 export const COPY = {
   word: 'Open it here anyway',
-  means: 'Antigravity then says the conversation is open in another app, and offers to retry once it is closed there, or to fork it into a new conversation here.',
+  means: 'Antigravity keeps no lock on a conversation, so it opens here too, in a second process beside the other one. Use one of the two at a time.',
 }
 
 /** The word for a session that was started without folders on its project's list. */

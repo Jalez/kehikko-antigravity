@@ -129,8 +129,7 @@ import type { PlacedGuard } from 'kehikot-module-protocol'
  * Antigravity app — is asked about before every resume (`active` in program.ts:
  * which process holds the conversation's lock file). Open elsewhere, nothing
  * is started and the page asks; only a person's "open it here anyway" resumes
- * it, and Antigravity itself then says the conversation is open in another app and
- * offers to retry or fork it. When the program cannot be asked, it is resumed
+ * it, and Antigravity, which keeps no lock on one, then has it open twice. When the program cannot be asked, it is resumed
  * as before, and that is SAID. Nothing here stops, signals or takes over a
  * process this module did not start.
  *
