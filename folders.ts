@@ -24,7 +24,7 @@ const SYSTEM = ['/System', '/Library', '/bin', '/sbin', '/usr', '/etc', '/dev', 
 /** Folders too wide to hand over whole, though what is inside them may be fine. */
 const WIDE = ['/', '/Users', '/Volumes', '/private', '/private/var', '/var', '/tmp', '/private/tmp', '/opt', '/Network']
 /** Folders in the home folder, with everything inside them, that hold the person's keys. */
-const KEYS = ['.ssh', '.gnupg', '.aws', '.config/gcloud', '.kube', '.docker', 'Library']
+const KEYS = ['.ssh', '.gnupg', '.aws', '.config/gcloud', '.config/gh', '.kube', '.docker', 'Library']
 /**
  * The same for the agent programs there are modules for: each one's home, configuration, data,
  * state and cache, whichever module is asked. A session of one is no reason to read another's account.

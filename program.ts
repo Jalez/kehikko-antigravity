@@ -172,6 +172,8 @@ export interface Program {
   /** The arguments that give one process its own folder (hooks, doors, skills) and its one-run settings. */
   kitArgs(kitDir: string, settingsFile: string | null): string[]
   signal(event: string): State | null
+  /** Enter right after a backslash is a new line of the prompt and sends nothing. Absent: it sends. */
+  escapedEnter?: true
   active(file: string, env?: NodeJS.ProcessEnv): Promise<Running>
 }
 
