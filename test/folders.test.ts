@@ -53,7 +53,7 @@ describe('which folders a session may be given', () => {
   })
 
   test('where every agent program keeps its account, settings and data is refused, with everything in it', () => {
-    const agents = ['.claude', '.config/claude', '.local/share/claude', '.codex', '.gemini', '.antigravity', '.vibe', '.opencode', '.config/opencode', '.local/share/opencode', '.local/state/opencode', '.cache/opencode', '.agents']
+    const agents = ['.config/gh', '.claude', '.config/claude', '.local/share/claude', '.codex', '.gemini', '.antigravity', '.vibe', '.opencode', '.config/opencode', '.local/share/opencode', '.local/state/opencode', '.cache/opencode', '.agents']
     for (const one of agents) {
       expect(folderIssue(join(HOME, one), { exists: true })).toContain('sessions are not given it')
       expect(folderIssue(join(HOME, one, 'inside'), { exists: true })).toContain('sessions are not given it')
