@@ -118,6 +118,11 @@ describe('which folders a session may be given', () => {
     const linked = join(folder('links'), 'home')
     symlinkSync(home, linked)
     expect(folderIssue(join(home, '.codex'), { exists: true, home: linked })).toContain('sessions are not given it')
+    /* And the home folder itself, asked for so, when none of those folders is in it to give it away. */
+    const bare = folder('bare')
+    const linkedBare = join(folder('links'), 'bare')
+    symlinkSync(bare, linkedBare)
+    expect(folderIssue(bare, { exists: true, home: linkedBare })).toContain('home folder')
   })
 
   test('a link is judged by where it leads', () => {
