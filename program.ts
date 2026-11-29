@@ -60,7 +60,7 @@ import { readPlaces } from './record.ts'
  * It is started in its project's folder (the pty's working directory), which makes the project its
  * workspace: the CLI reads workspace files without asking and asks for each file outside it (the
  * docs' Permissions page). Each `--add-dir <folder>` after the kit is one of the project's "Other
- * folders sessions may work in" (settings.ts `extraFolders`), the person's own list.
+ * folders sessions may work in" (folders.ts `extraFolders`), the person's own list.
  *
  * Checked against `agy --help` of 1.4.12 and the docs at antigravity.google/docs (read
  * 2026-10-31). The CLI was not run with an account: the tests run a stand-in (test/stand-in/agy).
