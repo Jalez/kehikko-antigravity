@@ -182,8 +182,8 @@ export function taskPlace(place: ConversationPlace | null): NamedPlace {
 /**
  * `start`: a new conversation fed the brief. Answered at once (protocol 2.99.0): declined when the folder
  * is no project or Antigravity is not installed, else ACCEPTED under the id its run will have, and agy is
- * started after the answer — it boots and is waited for until it says its conversation's id (up to a
- * minute), far longer than the host waits: the person was told it did not answer while the conversation
+ * started after the answer — it boots and is waited for until it has the brief (`TASK_SETTLE_MS`),
+ * far longer than the host waits: the person was told it did not answer while the conversation
  * started anyway. What it came to goes to the host as `tasks.report`, said in the person's Inbox.
  */
 export async function startTask(params: { project: string; brief: string; place: ConversationPlace | null; title: string }, needs: AdoptNeeds): Promise<AgentTaskStartResult> {
