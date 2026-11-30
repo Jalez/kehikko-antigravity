@@ -11,7 +11,7 @@ export { ID, NOTICES }
 export const DELIVER_PATH = '/api/delivery/deliver'
 
 /** How a conversation started outside Kehikot is placed with this module, said to one the host does not know (`agent.delivery`'s `adopt`). */
-export const ADOPT_SENTENCE = 'Type /kehikot-here in it.'
+export const ADOPT_SENTENCE = 'Type /kehikot-here in it, when it runs in the folder of a project in Kehikot; from any other folder call set_my_place on the kehikko door.'
 /* This module's introduction (protocol 2.57.0): slides the host shows in its introduction dialog. Also
    read as a file from the repository, so a person can watch it before the module runs or is installed. */
 import intro from './intro.json'
