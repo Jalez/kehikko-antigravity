@@ -298,11 +298,13 @@ const ASLEEP_FOR = 24 * 60 * 60_000
 /** How long a session resumed for a message is given to come to its prompt before what came is typed. */
 const RESUME_READY_MS = 60_000
 /**
- * How long a task's new conversation is waited for to say its id (`task`), and how often it is asked.
- * Since protocol 2.99.0 this runs after `start` answered: one still running past it is under way (its
- * run is found by its id, and its record is written when it says its id, as any run's is).
+ * How long a task's new conversation is given to take its brief (`task`), and how often it is asked. It
+ * runs after `start` answered (protocol 2.99.0). Two minutes: a computer full of builds takes the CLI well
+ * past the 10 s this was to boot, and a start called failed too early is started again while the first
+ * one works. Still bounded, for somebody is to be told that it asks something, and far under the hour the
+ * host keeps a task for its report. Its record is written when it says its id, however late.
  */
-const TASK_SETTLE_MS = 10_000
+export const TASK_SETTLE_MS = 120_000
 const TASK_SETTLE_EVERY = 250
 /**
  * A line sent to a session and taken: how long a sighting of the prompt has to come after the line
@@ -582,6 +584,12 @@ export interface Run {
   label: string
   /** How many times the program has been asked what this session is called. Bounded: some never have a first prompt. */
   asked: number
+  /** Started with a task's brief on its command line (`task`): Antigravity holds it until it takes it, and it ends with the process. */
+  briefed?: true
+  /** That task's title: its conversation's label, until Antigravity gives it one of its own (`settle`). */
+  title?: string
+  /** A hook reported a turn of it (`heard`). */
+  hooked?: true
   /** Whether a person has typed anything into it. The emulator's own replies do not count (see `input.ts`). */
   touched: boolean
   /** When the program last printed, a person last typed, or the last person looked away: what `QUIET_REST` counts from when nothing is known. */
@@ -1027,6 +1035,9 @@ export function noticeAsks(end: TurnEnd): string {
   const says = TURN_EVENTS.find((one) => one.id === end.event)?.says ?? 'Waiting for you'
   return clip(end.label ? `${says}: ${end.label}` : says, ACTIVITY_LABEL)
 }
+
+/** Whether a task's conversation took its brief: Antigravity named it, which it does from its first prompt on, or a hook reported a turn. */
+const took = (run: Pick<Run, 'hooked' | 'settled'>): boolean => run.settled !== null || run.hooked === true
 
 /** Whether a conversation has had a turn: heard working or finishing, or recorded by the program, which it is from its first prompt on. */
 export const hadTurn = (run: Pick<Run, 'turned' | 'settled'>): boolean => run.turned || run.settled !== null
@@ -2162,8 +2173,15 @@ export class Runs {
    * Start a NEW conversation for one of Kehikot's own tasks (`agent.tasks`, adopt.ts): the way a place
    * starts one, with no viewer, and `brief` as its first prompt (`-i`, `fresh` in program.ts). Filed
    * under `place` by itself once Antigravity says its id (`settle` → `born`), like any conversation
-   * started at a place. Waits for that id, which is what the host is answered with; a conversation
-   * that does not say it in time is ended, so a host that asks again does not leave two behind.
+   * started at a place.
+   *
+   * The brief is the first prompt on the command line. Antigravity may ask the person something before
+   * it takes one (whether to trust the folder), and it is Antigravity that holds the brief until then:
+   * nothing is typed here, so nothing is ever typed into that question. It has the brief when its hooks or
+   * its status line named the conversation, or a hook reported a turn (`took`); `working` on the
+   * terminal alone (OSC 7501) is not taken for that. One that has not within the wait is a failure, in
+   * words, and goes on running for the person to answer; one that ends first (answered no, this module
+   * stopping) takes the brief with it. A copy that takes no hooks names nothing, and its task is a failure that says so.
    */
   async task(projectPath: string, place: NamedPlace, brief: string, title = '', waitMs = TASK_SETTLE_MS, given?: string): Promise<{ ok: true; session: string } | { ok: false; why: string }> {
     const root = projectRoot(projectPath)
@@ -2175,29 +2193,19 @@ export class Runs {
     const line = brief.startsWith('-') ? ` ${brief}` : brief
     const run = await this.start(root.value, id, { what: 'session', projectPath: root.value, projectId: projectIdAt(root.value), place, session: null, unwatched: true, cols: 120, rows: 40 }, line)
     if ('code' in run) return { ok: false, why: run.why }
+    run.title = title
     const until = this.now() + waitMs
-    while (!run.ended && !run.settled && this.now() < until) {
+    for (;;) {
+      const ended = run.ended
       await this.settle(run).catch(() => {})
-      if (!run.settled) await new Promise((done) => setTimeout(done, TASK_SETTLE_EVERY))
+      if (took(run)) return { ok: true, session: run.settled ?? run.id }
+      if (ended) return { ok: false, why: `${this.program.name} ended before it took the task. Start the task again.` }
+      if (this.now() >= until) break
+      await new Promise((done) => setTimeout(done, TASK_SETTLE_EVERY))
     }
-    if (run.ended && !run.settled) return { ok: false, why: `${this.program.name} ended before it said which conversation it is.` }
-    if (!run.settled) {
-      this.log(`antigravity: a task started as ${id} has not said its conversation's id yet; it runs on, filed once it does`)
-      return { ok: true, session: run.id }
-    }
-    const session = run.settled
-    /* Its title, until Antigravity gives it one of its own. */
-    const said = title.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, LABEL_CHARS)
-    if (said) {
-      markSession(root.value, session, (entry) => {
-        if (entry.label) return false
-        entry.label = said
-        return true
-      })
-      if (!run.label) run.label = said
-    }
-    this.told(root.value)
-    return { ok: true, session }
+    this.log(`antigravity: ${id} has not said within ${Math.round(waitMs / 1000)} s that it took its task`)
+    if (run.secret === null) return { ok: false, why: `This ${this.program.name} does not tell Kehikot what it does (it takes no hooks), so it is not known whether it took the task. Open the conversation and look before starting it again.` }
+    return { ok: false, why: `${this.program.name} has not said that it took the task. It may be asking you something first, such as whether to trust this folder: open the conversation and answer it, and the task is then given, once. If it ends first, start the task again.` }
   }
 
   /**
@@ -2965,6 +2973,7 @@ export class Runs {
       statusTaken: 0,
       idleAt: 0,
       prompt: emptyPrompt(),
+      ...(!settled && brief ? { briefed: true as const } : {}),
     }
     this.runs.set(id, run)
     this.keepWatching()
@@ -3086,6 +3095,26 @@ export class Runs {
       for (const viewer of run.viewers) viewer.say({ label, session: run.settled })
       this.changed()
     }
+    const { title } = run
+    delete run.title
+    if (title !== undefined) this.entitle(run, run.settled, title)
+  }
+
+  /** A task's conversation named: its title is its label, until Antigravity gives it one of its own, and the pages are told. */
+  private entitle(run: Run, session: string, title: string): void {
+    const said = title.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, LABEL_CHARS)
+    if (said) {
+      markSession(run.projectPath, session, (entry) => {
+        if (entry.label) return false
+        entry.label = said
+        return true
+      })
+      if (!run.label) {
+        run.label = said
+        for (const viewer of run.viewers) viewer.say({ label: said, session })
+      }
+    }
+    this.told(run.projectPath)
   }
 
   private async finish(run: Run, exitCode: number): Promise<void> {
@@ -3364,6 +3393,7 @@ export class Runs {
   heard(session: string, secret: string | null, event: string, thread: string | null = null, _agent: { id: string; type: string | null } | null = null): boolean {
     const run = this.runs.get(session)
     if (!run || run.what !== 'session' || run.ended || !run.secret || !sameTicket(secret, run.secret)) return false
+    if (this.program.signal(event) === 'working' || this.program.signal(event) === 'finished') run.hooked = true
     this.said(run, event, thread)
     return true
   }
@@ -3680,6 +3710,8 @@ export class Runs {
          session that is done: putting it away would kill that work. It goes on being kept until the
          program says otherwise — its next turn ends with the count — or a person ends it. */
       if (run.background > 0) continue
+      /* A task's conversation that has not taken its brief is asking the person something first: ended, the brief goes with it. */
+      if (run.briefed && !took(run)) continue
       const finished = run.state === 'finished'
       const quietFor = this.now() - (finished ? Math.max(run.stateSince, run.attendedAt) : run.stirredAt)
       if (quietFor < this.quiet) continue
@@ -3697,7 +3729,8 @@ export class Runs {
     run.viewers.delete(viewer)
     run.joining.delete(viewer)
     if (run.looking.delete(viewer) && run.looking.size === 0) this.left(run)
-    if (run.what !== 'session' || run.ended || run.viewers.size + run.joining.size > 0 || run.touched || run.settled || run.idle) return
+    /* Never one started with a task's brief: it holds that, whether or not it has been recorded yet. */
+    if (run.what !== 'session' || run.ended || run.viewers.size + run.joining.size > 0 || run.touched || run.settled || run.briefed || run.idle) return
     run.idle = setTimeout(() => {
       run.idle = null
       if (run.ended || run.viewers.size + run.joining.size > 0 || run.touched) return

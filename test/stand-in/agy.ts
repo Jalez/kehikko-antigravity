@@ -18,8 +18,12 @@
  *   /compact               compacts (the status line's tokens go down)
  *   /mcp <server> <tool> [json]   calls that door's tool, as the CLI would
  *   /exit                  ends
+ *
+ * STANDIN_TRUST=1: a folder it does not trust until a person says so: it asks before it draws, reports,
+ * names a conversation or takes a prompt. An empty line or `1` is yes; anything else ends it. Every line
+ * the QUESTION read is kept in `trust-heard` beside its conversations, so a test sees what was typed into it.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
@@ -47,6 +51,31 @@ if (argv[0] === '--help') {
 }
 
 const home = join(process.env.HOME ?? '/tmp', '.gemini', 'antigravity-cli')
+/* What is typed, read once for the question and the prompt alike. */
+const typed = process.stdin[Symbol.asyncIterator]()
+let buffer = ''
+if (process.env.STANDIN_TRUST) {
+  mkdirSync(home, { recursive: true })
+  const trusted = join(home, `trusted${realpathSync(process.cwd()).replace(/[^a-zA-Z0-9]/g, '-')}`)
+  if (!existsSync(trusted)) {
+    out('Do you trust the contents of this project? 1. Yes, I trust this folder  2. No, exit\n')
+    let at: number
+    while ((at = buffer.search(/[\r\n]/)) < 0) {
+      const next = await typed.next()
+      if (next.done) process.exit(1)
+      buffer += String(next.value)
+    }
+    const answer = buffer.slice(0, at)
+    buffer = buffer.slice(at + 1)
+    appendFileSync(join(home, 'trust-heard'), `${answer}\n`)
+    if (answer !== '' && answer !== '1') {
+      out('stand-in agy: not trusted\n')
+      process.exit(1)
+    }
+    writeFileSync(trusted, '')
+  }
+}
+
 const dirs: string[] = []
 let settingsFile: string | null = null
 let session: string | null = null
@@ -209,9 +238,8 @@ process.on('SIGHUP', () => {
   process.exit(0)
 })
 
-let buffer = ''
 out('> ')
-for await (const chunk of process.stdin) {
+for await (const chunk of { [Symbol.asyncIterator]: () => typed }) {
   buffer += String(chunk)
   let at: number
   while ((at = buffer.search(/[\r\n]/)) >= 0) {

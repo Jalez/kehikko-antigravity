@@ -279,11 +279,12 @@ describe('start', () => {
     w.runs.endAll()
   })
 
-  test('a CLI that has not said its conversation yet runs on, under way under its run’s id (protocol 2.99.0)', async () => {
+  test('a CLI that has not said its conversation within the wait is reported failed, in words, and runs on under its run’s id', async () => {
     const dir = project()
     const w = world(true)
     const said = await w.runs.task(dir, named(WRITING), 'do it', '', 300, '77777777-7777-4777-8777-777777777777')
-    expect(said).toEqual({ ok: true, session: '77777777-7777-4777-8777-777777777777' })
+    expect(said).toMatchObject({ ok: false, why: expect.stringMatching(/before starting it again/) })
+    expect(w.runs.find('77777777-7777-4777-8777-777777777777')?.ended).toBe(false)
     expect(w.ptys[0]!.killed).toBeFalsy()
     w.runs.endAll()
   })
