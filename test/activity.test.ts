@@ -63,13 +63,15 @@ describe('the list as the protocol takes it', () => {
 })
 
 describe('how a turn ended, as the protocol takes it (protocol 2.55.0)', () => {
-  test('a decision with choices and a stall both parse, the question addressed to the session', () => {
+  test('a decision (even one kept from before with choices) and a stall both parse, the question addressed to the session', () => {
     const rows = activityRows([
       run({ id: 'd', settled: 'd', state: 'finished', turnEnd: { state: 'attention', event: 'needs-decision', label: 'Which branch?', detail: 'asks you to decide: answer here or in the session', asks: { text: 'Which branch?', choices: ['main', 'release'] } } }),
       run({ id: 'e', settled: 'e', state: 'finished', turnEnd: { state: 'attention', event: 'stalled', label: null, detail: 'stopped without finishing or asking', asks: null } }),
     ])
     expect(activityItemsSchema.safeParse(rows).success).toBe(true)
-    expect(rows.find((one) => one.id === 'd')!.question).toEqual({ text: 'Which branch?', choices: ['main', 'release'], to: { module: 'kehikot.antigravity', session: 'd' } })
+    /* Protocol 2.120.0: answered in the session, without choices; the row names its session. */
+    expect(rows.find((one) => one.id === 'd')!.question).toEqual({ text: 'Which branch?', to: { module: 'kehikot.antigravity', session: 'd' } })
+    expect(rows.find((one) => one.id === 'd')!.session).toBe('d')
     expect(rows.find((one) => one.id === 'e')).toMatchObject({ state: 'attention', event: 'stalled' })
     expect(rows.find((one) => one.id === 'e')!.question).toBeUndefined()
   })

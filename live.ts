@@ -887,8 +887,10 @@ export interface ActivityRow {
    * turn or subagent that was research. One of the manifest's `events`; absent for none.
    */
   event?: string
-  /** A question the person can answer from the Inbox (protocol 2.55.0): a decision the agent asked. */
+  /** A question the agent asked (protocol 2.55.0): a decision. Answered in the session (2.120.0); the Inbox notifies. */
   question?: ActivityQuestion
+  /** The session the row is about (protocol 2.120.0): one row per conversation in the Inbox, and where Go to it lands. */
+  session?: string
   /** Rows that wait alike are one group (`WAITING`). */
   group?: string
   /**
@@ -959,6 +961,7 @@ export function activityRows(runs: Iterable<Run>, project: string | null = null,
         detail: clip(run.decision.detail, ACTIVITY_DETAIL),
         event: DECISION_EVENT,
         ...(question && run.settled ? { question } : {}),
+        session: run.settled ?? run.id,
         project: run.projectPath,
       })
       /* The turn that asked it: that item is the decision's, said once. */
@@ -969,8 +972,8 @@ export function activityRows(runs: Iterable<Run>, project: string | null = null,
     if (run.state === 'needs-you' && !needsYou(run)) continue
     const state = end ? end.state : ACTIVITY_STATE[run.state]
     const detail = end ? end.detail : run.state === 'needs-you' ? 'waiting for you: a permission or an answer' : 'working'
-    /* A decision, answered from the Inbox (protocol 2.55.0): only for a conversation with an id the
-       host's messages can reach (`settled`), which a session that has had a turn has. */
+    /* A decision (protocol 2.55.0), answered in this session (2.120.0): only for a conversation with an
+       id (`settled`), which a session that has had a turn has. */
     const question = end && run.settled ? turnQuestion(end, { module: ID, session: run.settled }) : undefined
     rows.push({
       id: run.settled ?? run.id,
@@ -982,6 +985,7 @@ export function activityRows(runs: Iterable<Run>, project: string | null = null,
       detail: clip(detail, ACTIVITY_DETAIL),
       ...(end?.event ? { event: end.event } : {}),
       ...(question ? { question } : {}),
+      session: run.settled ?? run.id,
       project: run.projectPath,
     })
   }
@@ -1098,7 +1102,7 @@ export function recordRows(places: Places, projectPath: string, now: number): Ac
     const place = rowPlace(at)
     /* Wherever it belongs, and to no place too: the question is the person's until they answer. */
     if (entry.decision) {
-      const end = turnEnd({ told: { kind: DECISION_EVENT, label: entry.decision.text, choices: entry.decision.choices }, waking: null })
+      const end = turnEnd({ told: { kind: DECISION_EVENT, label: entry.decision.text }, waking: null })
       rows.push({
         id: `${id}:decision`,
         state: 'attention',
@@ -1108,6 +1112,7 @@ export function recordRows(places: Places, projectPath: string, now: number): Ac
         detail: clip(end.detail, ACTIVITY_DETAIL),
         event: DECISION_EVENT,
         question: turnQuestion(end, { module: ID, session: id })!,
+        session: id,
         project: projectPath,
       })
     }
@@ -3242,7 +3247,7 @@ export class Runs {
    * record is found by the key, and how its turn ended is its own Inbox line, as a run's would be.
    * Null for a key no record of a known project holds.
    */
-  tellAdopted(token: string, kind: string, label: string, choices: readonly string[] = []): string | null {
+  tellAdopted(token: string, kind: string, label: string): string | null {
     if (!PLACE_TOKEN.test(token) || !(TURN_KINDS as readonly string[]).includes(kind)) return null
     const projects = [...new Set([...(placedKeys.has(token) ? [placedKeys.get(token)!] : []), ...this.projects])]
     for (const projectPath of projects) {
@@ -3250,7 +3255,7 @@ export class Runs {
       const hit = read.ok ? byToken(read.value, token) : null
       if (!read.ok || !hit) continue
       const words = label.replace(/\s+/g, ' ').trim().slice(0, kind === 'needs-decision' ? 1000 : 120)
-      const told = { kind: kind as TurnKind, label: words, ...(choices.length ? { choices: [...choices] } : {}) }
+      const told = { kind: kind as TurnKind, label: words }
       const end = turnEnd({ told, waking: 0 })
       const at = hit.home ? readPlaceKey(hit.home) : null
       const place: NonNullable<ActivityRow['place']> = {}
@@ -3276,6 +3281,7 @@ export class Runs {
         detail: clip(end.detail, ACTIVITY_DETAIL),
         ...(end.event ? { event: end.event } : {}),
         ...(question ? { question } : {}),
+        session: hit.id,
         project: projectPath,
       }
       this.toldAdopted.set(hit.id, row)
@@ -3296,14 +3302,14 @@ export class Runs {
    * end, or for a subagent that was running when it was said to. Null when the token is no running
    * session's.
    */
-  tellFinished(token: string, kind: string, label: string, choices: readonly string[] = []): string | null {
+  tellFinished(token: string, kind: string, label: string): string | null {
     if (!PLACE_TOKEN.test(token) || !(TURN_KINDS as readonly string[]).includes(kind)) return null
     const run = [...this.runs.values()].find((one) => one.what === 'session' && !one.ended && one.token === token)
     if (!run) return null
     /* A decision's question is shown whole (protocol 2.55.0: up to the item's question limit, said by `readTellFinished`). */
     const words = label.replace(/\s+/g, ' ').trim().slice(0, kind === 'needs-decision' ? 1000 : 120)
-    if (run.secret === null) return this.tellUnheard(run, token, kind as TurnKind, words, choices)
-    run.told = { event: kind, label: words || (kind === RESEARCH_COMPLETE_EVENT ? run.label || 'Research' : ''), ...(choices.length ? { choices: [...choices] } : {}), at: this.now() }
+    if (run.secret === null) return this.tellUnheard(run, token, kind as TurnKind, words)
+    run.told = { event: kind, label: words || (kind === RESEARCH_COMPLETE_EVENT ? run.label || 'Research' : ''), at: this.now() }
     const way = this.answerWay(token, run.projectPath, run.settled ?? run.id)
     return kind === DECISION_EVENT && way !== 'typed' ? decisionReply(run.told.label, 'turn-end', way) : toldReply({ kind: kind as TurnKind, label: run.told.label }, true)
   }
@@ -3314,10 +3320,10 @@ export class Runs {
    * Inbox item at once, kept as any other. Anything else is not kept: the Inbox shows the session by
    * its state.
    */
-  private tellUnheard(run: Run, token: string, kind: TurnKind, words: string, choices: readonly string[]): string {
+  private tellUnheard(run: Run, token: string, kind: TurnKind, words: string): string {
     const id = run.settled ?? run.id
     if (kind !== DECISION_EVENT) return endReply(kind, run.joined || this.activity(run.projectPath).some((row) => row.id === id) ? 'state' : 'nowhere')
-    const end = turnEnd({ told: { kind, label: words, ...(choices.length ? { choices: [...choices] } : {}) }, waking: 0 })
+    const end = turnEnd({ told: { kind, label: words }, waking: 0 })
     run.decision = { ...end, at: this.now() }
     if (run.settled) this.keepDecision(run.projectPath, run.settled, run.decision)
     else this.changed()
@@ -3426,7 +3432,7 @@ export class Runs {
        tasks and no scheduled wake-ups, and no refused action, so nothing else can make it a pause or
        an ask. The other of the two reports, arriving after, is the same turn's end and changes nothing. */
     if (state === 'finished' && (run.state !== 'finished' || run.told)) {
-      const told = run.told && (TURN_KINDS as readonly string[]).includes(run.told.event) ? { kind: run.told.event as TurnKind, label: run.told.label, ...(run.told.choices ? { choices: run.told.choices } : {}) } : null
+      const told = run.told && (TURN_KINDS as readonly string[]).includes(run.told.event) ? { kind: run.told.event as TurnKind, label: run.told.label } : null
       run.turnEnd = turnEnd({ told, waking: run.background, folder: run.cwd || run.projectPath })
       if (run.turnEnd.event === DECISION_EVENT) {
         run.decision = { ...run.turnEnd, at: this.now() }
