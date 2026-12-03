@@ -295,6 +295,10 @@ describe('a task with nothing asked', () => {
     await m.start('- fix the list')
     await until(() => m.reports.length > 0)
     expect(m.reports[0]!.outcome).toBe('started')
+    /* Started is said once the conversation exists, and Antigravity makes it before it writes the prompt
+       into its transcript (the stand-in runs SessionStart in between): wait for the prompt, then for any second one. */
+    await until(() => m.given().length > 0)
+    await quietly(800)
     expect(m.given()).toEqual([' - fix the list'])
   }, 20_000)
 
