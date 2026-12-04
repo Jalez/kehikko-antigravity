@@ -30,6 +30,9 @@ import { configDirOf, freshToken, hostDoors, onStartingHost, withOwnDoor, hostPl
 import { readPlaceKey } from './place.ts'
 import { type Found, type Told } from './research.ts'
 import { ID } from './manifest.ts'
+import { stepRecorder } from './stepRecord.ts'
+import type { TurnRecorder } from 'kehikot-agent-kit/record/turns'
+import type { AgentTaskStopResult, TaskStep } from 'kehikot-module-protocol'
 import { context, guard, readTold, toldWords, unguardedHook, type HookAnswer, type Said, type Started, type ToolAnswer } from './context.ts'
 import type { PlacedGuard } from 'kehikot-module-protocol'
 
@@ -613,6 +616,8 @@ export interface Run {
    * Its finished item is this, until the next turn starts. Null before a turn ended here.
    */
   turnEnd: TurnEnd | null
+  /** The step of a plan a task was started for (`startTask`, protocol 2.117.0): kept in the record once it is recorded, said beside its place. */
+  step?: TaskStep
   /**
    * The decision its agent asked the person for (`needs-decision`) and they have not answered: an
    * Inbox item of its own, kept through the turns that follow — a module's report or another session's
@@ -735,6 +740,8 @@ export interface RecordedPlace {
   parts: string[]
   /** The kehikko's key; null for a place with none, or filed under an older host's row number. */
   kehikko: string | null
+  /** The step it was started for (protocol 2.124.0): a hint the host checks against its own record of the start. Absent for none. */
+  step?: TaskStep
 }
 
 export type Refusal = { code: number; why: string; elsewhere?: Elsewhere }
@@ -1284,6 +1291,8 @@ export interface RunsOptions {
   host?: string | null
   /** Asks the host who provides the work queue (`askedProviders`, protocol 2.81.0); a test stands one in. Absent: none is provided. */
   services?: FindProviders
+  /** Adds a step's conversation's turns to the step's record (stepRecord.ts, protocol 2.124.0). Absent: nothing is recorded. */
+  recorder?: TurnRecorder | null
 }
 
 /**
@@ -1296,6 +1305,10 @@ export class Runs {
   /** The work queue the host names (workQueue.ts): what a session is told about handing it heavy work, in its own words. */
   readonly workQueue: WorkQueueLookup
   readonly runs = new Map<string, Run>()
+  /** What adds a step's conversation's turns to the step's record (stepRecord.ts); null for none. */
+  private readonly recorder: TurnRecorder | null
+  /** The runs started for a task (`startTask`), by their id and, once known, their conversation's: what `stop` may stop. */
+  private readonly taskIds = new Set<string>()
   private readonly program: Program
   private readonly grace: number
   private readonly quiet: number
@@ -1379,6 +1392,7 @@ export class Runs {
     this.port = options.port ?? (() => null)
     this.now = options.now ?? Date.now
     this.log = options.log ?? (() => {})
+    this.recorder = options.recorder ?? null
     const every = options.every === undefined ? Math.min(REST_EVERY, this.quiet) : options.every
     if (every !== null) setInterval(() => this.rest(), every).unref?.()
     this.watchEvery = options.watchEvery === undefined ? WATCH_EVERY : options.watchEvery
@@ -2194,7 +2208,7 @@ export class Runs {
    * words, and goes on running for the person to answer; one that ends first (answered no, this module
    * stopping) takes the brief with it. A copy that takes no hooks names nothing, and its task is a failure that says so.
    */
-  async task(projectPath: string, place: NamedPlace, brief: string, title = '', waitMs = TASK_SETTLE_MS, given?: string): Promise<{ ok: true; session: string } | { ok: false; why: string }> {
+  async task(projectPath: string, place: NamedPlace, brief: string, title = '', waitMs = TASK_SETTLE_MS, given?: string, step?: TaskStep): Promise<{ ok: true; session: string } | { ok: false; why: string }> {
     const root = projectRoot(projectPath)
     if (!root.ok) return { ok: false, why: root.error }
     this.know(root.value)
@@ -2205,6 +2219,9 @@ export class Runs {
     const run = await this.start(root.value, id, { what: 'session', projectPath: root.value, projectId: projectIdAt(root.value), place, session: null, unwatched: true, cols: 120, rows: 40 }, line)
     if ('code' in run) return { ok: false, why: run.why }
     run.title = title
+    if (step) run.step = step
+    this.taskIds.add(id)
+    while (this.taskIds.size > 512) this.taskIds.delete(this.taskIds.values().next().value!)
     const until = this.now() + waitMs
     for (;;) {
       const ended = run.ended
@@ -2567,7 +2584,10 @@ export class Runs {
     const said = (conversation: string, key: string | null): RecordedPlace | null => {
       const place = key ? readPlaceKey(key) : null
       if (!place) return null
-      return { conversation, epic: place.epic, parts: place.parts, kehikko: place.kehikko && 'key' in place.kehikko ? place.kehikko.key : null }
+      /* The step it was started for (protocol 2.124.0), as the record keeps it, or the task's run before the record has it. */
+      const entry = recorded && Object.hasOwn(recorded.sessions, conversation) ? recorded.sessions[conversation] : undefined
+      const step = entry?.step ?? (run && (run.settled ?? run.id) === conversation ? run.step : undefined)
+      return { conversation, epic: place.epic, parts: place.parts, kehikko: place.kehikko && 'key' in place.kehikko ? place.kehikko.key : null, ...(step ? { step } : {}) }
     }
     if (run) {
       const conversation = run.settled ?? run.id
@@ -3082,6 +3102,7 @@ export class Runs {
       this.runs.delete(run.id)
       /* Gone: no state to show for it, and nothing held about it is still true. */
       if (run.what === 'session') {
+        void this.recorder?.forget(run.settled ?? run.id)
         run.state = null
         this.tell(run)
       }
@@ -3102,7 +3123,8 @@ export class Runs {
     const label = known?.label ?? ''
     if (run.place) {
       /* Started here: it belongs here from its first moment, with its token. */
-      const written = born(run.projectPath, run.place, run.settled, run.token, { label, lastActive: known?.lastActive })
+      if (this.taskIds.has(run.id)) this.taskIds.add(run.settled)
+      const written = born(run.projectPath, run.place, run.settled, run.token, { label, lastActive: known?.lastActive, ...(run.step ? { step: run.step } : {}) })
       if (!written.ok) this.log(`antigravity: ${written.error}`)
       run.place = null
       if (run.state) this.markWorking(run.projectPath, run.settled, run.state, !run.joined)
@@ -3450,6 +3472,7 @@ export class Runs {
       }
       run.told = null
       run.reminder.ended(this.now(), run.turnEnd.event === STALLED_EVENT)
+      this.recordTurn(run, run.turnEnd)
     }
     /* Which conversation the hook was in: a new one's id, which the CLI chose (`learnSession`), or
        another one in the same process (`/resume` typed in it, a new one). */
@@ -3950,6 +3973,38 @@ export class Runs {
     return true
   }
 
+  /**
+   * A turn of a conversation ended: added to its step's record when it was started for one (stepRecord.ts,
+   * protocol 2.124.0): what the agent's turn came to, from how it ended. The CLI's
+   * transcript is not parsed here (its format is not documented: program.ts), so the person's words are not
+   * read and there is no `said` row: the record has the agent's line for every turn.
+   */
+  private recordTurn(run: Run, end: TurnEnd): void {
+    if (!this.recorder || !run.token) return
+    this.recorder.turn(run.settled ?? run.id, { token: run.token, end, words: null })
+  }
+
+  /** What a step's record is owed is added now (a test; the gap is the recorder's own otherwise). */
+  recorderSettled(): Promise<void> {
+    return this.recorder?.settle() ?? Promise.resolve()
+  }
+
+  /**
+   * Stop a task this module started (`agent.tasks`'s `stop`, protocol 2.122.0, relayed for a module since
+   * 2.125.0): by the id `start` answered or by the conversation's own. Its process ends as on a person's
+   * End, and the conversation is kept. `gone` for a conversation no task here started; stopping one that
+   * already stopped says `stopped`.
+   */
+  stopTask(asked: string): AgentTaskStopResult {
+    const run = this.find(asked) ?? this.find(this.sessionOf(asked))
+    const id = run ? run.id : asked
+    if (!this.taskIds.has(asked) && !this.taskIds.has(id) && !(run?.settled && this.taskIds.has(run.settled))) return { outcome: 'gone', why: '' }
+    if (!run || run.what !== 'session' || run.ended) return { outcome: 'stopped', why: '' }
+    this.end(run.id)
+    this.log(`antigravity: stopped task ${run.settled ?? run.id}, as the host asked`)
+    return { outcome: 'stopped', why: '' }
+  }
+
   /** End everything: this process is stopping, and nothing it started may outlive it. */
   endAll(): void {
     for (const run of this.runs.values()) {
@@ -4044,6 +4099,7 @@ export function theRuns(log: (line: string) => void = () => {}): Runs {
     },
     screen: headless,
     services: askedProviders(ID),
+    recorder: stepRecorder(),
   })
   held[HELD] = runs
   /* A message to a session idle at its prompt wakes it (protocol 2.43.0): the protocol's rule, typed through `wake`. */
