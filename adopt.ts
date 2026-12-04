@@ -2,9 +2,13 @@ import {
   CONVERSATION_MATCHES,
   LIMITS,
   agentTaskStartParams,
+  agentTaskStopParams,
   conversationsBringParams,
   conversationsFindParams,
   type AgentTaskStartResult,
+  type AgentTaskStopParams,
+  type AgentTaskStopResult,
+  type TaskStep,
   type ConversationCandidate,
   type ConversationMatch,
   type ConversationPlace,
@@ -52,7 +56,7 @@ import { assign, disconnect, homeOf, projectRoot, readPlaces, tokenFor, type Nam
  * starts. `view` is the page with `?session=<id>`, which shows that one conversation (`TaskApp`).
  */
 
-export const ROUTES = { find: '/api/conversations/find', bring: '/api/conversations/bring', start: '/api/tasks/start' } as const
+export const ROUTES = { find: '/api/conversations/find', bring: '/api/conversations/bring', start: '/api/tasks/start', stop: '/api/tasks/stop' } as const
 
 /** The largest body read: a brief is up to 32 000 characters, and JSON may spell each in six bytes. */
 const MOST_BODY = 256 * 1024
@@ -71,7 +75,9 @@ export interface AdoptNeeds {
   /** The record changed: pages read their lists again; `assigned` puts it on screen at its place. */
   told(project: string, assigned?: { key: string; session: string }): void
   /** Start a new conversation with a brief (`task` in live.ts), its run under `id` when given (what `start` answered). */
-  task(project: string, place: NamedPlace, brief: string, title: string, id?: string): Promise<{ ok: true; session: string } | { ok: false; why: string }>
+  task(project: string, place: NamedPlace, brief: string, title: string, id?: string, step?: TaskStep): Promise<{ ok: true; session: string } | { ok: false; why: string }>
+  /** Stop a task started here (`Runs.stopTask`): by the id `start` answered, or the conversation's. */
+  stop(session: string): AgentTaskStopResult
   /** Where `tasks.report` goes, for a test (the host this module was started by, otherwise). */
   report?: { env?: Record<string, string | undefined>; fetch?: typeof fetch; log?: (line: string) => void }
 }
@@ -186,7 +192,7 @@ export function taskPlace(place: ConversationPlace | null): NamedPlace {
  * far longer than the host waits: the person was told it did not answer while the conversation
  * started anyway. What it came to goes to the host as `tasks.report`, said in the person's Inbox.
  */
-export async function startTask(params: { project: string; brief: string; place: ConversationPlace | null; title: string }, needs: AdoptNeeds): Promise<AgentTaskStartResult> {
+export async function startTask(params: { project: string; brief: string; place: ConversationPlace | null; title: string; step?: TaskStep }, needs: AdoptNeeds): Promise<AgentTaskStartResult> {
   const root = projectRoot(params.project)
   if (!root.ok) return { outcome: 'declined', session: null, why: root.error.slice(0, 400), pending: false }
   if (!needs.program.find().file) return { outcome: 'declined', session: null, why: `${needs.program.name} is not installed on this computer.`, pending: false }
@@ -194,23 +200,33 @@ export async function startTask(params: { project: string; brief: string; place:
   return acceptTask(
     id,
     async () => {
-      const started = await needs.task(root.value, taskPlace(params.place), params.brief, params.title, id)
+      const started = await needs.task(root.value, taskPlace(params.place), params.brief, params.title, id, params.step)
       return started.ok ? { ok: true, conversation: started.session } : { ok: false, why: started.why.slice(0, 400) }
     },
     { module: ID, ...needs.report, log: needs.report?.log ?? ((line) => console.log(`antigravity: ${line}`)) },
   )
 }
 
+/**
+ * `stop` (protocol 2.122.0; a module may have the host ask it since 2.125.0): stop a task started here. Its
+ * process ends as on a person's End, and the conversation is kept. A conversation no task here started is
+ * `gone`.
+ */
+export function stopTask(params: AgentTaskStopParams, needs: Pick<AdoptNeeds, 'stop'>): AgentTaskStopResult {
+  const said = needs.stop(params.session)
+  return { outcome: said.outcome, why: said.why.slice(0, 400) }
+}
+
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 
 /**
- * The three routes, asked before the protocol's doors (`Before`): they need the request's headers, which
+ * The four routes, asked before the protocol's doors (`Before`): they need the request's headers, which
  * the doors do not hand `answer`. Every one is refused with 403 unless the host vouches for it.
  */
 export function adoptDoor(needs: () => AdoptNeeds, vouch: typeof vouchHost = vouchHost): Before {
   return async (request, { url }) => {
     const path = url.pathname
-    if (path !== ROUTES.find && path !== ROUTES.bring && path !== ROUTES.start) return undefined
+    if (path !== ROUTES.find && path !== ROUTES.bring && path !== ROUTES.start && path !== ROUTES.stop) return undefined
     if (request.method.toUpperCase() !== 'POST') return json({ ok: false, error: 'this door takes POST' }, 405)
     const vouched = await vouch(request.headers)
     if (!vouched.ok) return json({ ok: false, error: vouched.why }, 403)
@@ -226,6 +242,11 @@ export function adoptDoor(needs: () => AdoptNeeds, vouch: typeof vouchHost = vou
       const parsed = conversationsBringParams.safeParse(body)
       if (!parsed.success) return json({ ok: false, error: 'that is not a bring request' }, 400)
       return json(bringConversation(parsed.data, needs()))
+    }
+    if (path === ROUTES.stop) {
+      const parsed = agentTaskStopParams.safeParse(body)
+      if (!parsed.success) return json({ ok: false, error: 'that is not a stop request' }, 400)
+      return json(stopTask(parsed.data, needs()))
     }
     const parsed = agentTaskStartParams.safeParse(body)
     if (!parsed.success) return json({ ok: false, error: 'that is not a task' }, 400)
