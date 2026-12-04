@@ -858,7 +858,7 @@ export async function answer(
      `?session=<id>`): its project and place, so the page can open it standalone. A person's read,
      through the page's ticket. */
   if (path === '/api/task' && method === 'GET') {
-    const target = theRuns().taskTarget((query.get('session') ?? '').slice(0, 64))
+    const target = theRuns().taskTarget((query.get('session') ?? '').slice(0, 64), query.get('projectPath') || null)
     if (!target) return bad('This computer has no Antigravity conversation by that id that Kehikot knows of.', 404)
     return ok({ ok: true, ...target })
   }

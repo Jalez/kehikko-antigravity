@@ -2240,12 +2240,22 @@ export class Runs {
    * place of the run holding it, else of the record of a project this server knows that files it. Null
    * when neither does.
    */
-  taskTarget(session: string): { projectPath: string; projectId: string | null; place: NamedPlace } | null {
+  taskTarget(session: string, projectPath: string | null = null): { projectPath: string; projectId: string | null; place: NamedPlace } | null {
     if (!this.program.isId(session)) return null
     const run = this.find(session)
     if (run && !run.ended) {
       const place = run.at ?? run.place
       if (place) return { projectPath: run.projectPath, projectId: run.projectId, place }
+    }
+    /* Protocol 2.121.0: ANY conversation this module keeps, by its own id. The project the host's greeting names is
+       read first, and there a conversation its record names at no place is found too (opened at no place). */
+    if (projectPath) {
+      const read = readPlaces(projectPath)
+      if (read.ok && recordedIds(read.value).includes(session)) {
+        const home = homeOf(read.value, session)
+        const entry = home && Object.hasOwn(read.value.places, home) ? read.value.places[home]! : null
+        return { projectPath, projectId: projectIdAt(projectPath), place: entry ? placeOf(entry) : { epic: null, parts: [], kehikko: null } }
+      }
     }
     for (const project of this.knownProjects()) {
       const read = readPlaces(project)
