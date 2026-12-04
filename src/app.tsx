@@ -131,7 +131,7 @@ export function holdsActivity(answers: readonly string[] | null | undefined): bo
   return Array.isArray(answers) && answers.includes('activity.set')
 }
 
-const findTask = (session: string) => realApi.task!(session)
+const findTask = (session: string, projectPath?: string | null) => realApi.task!(session, projectPath)
 
 /**
  * The page: the place's conversation in a container — or, at `/app?session=<id>` (`agent.tasks`' view,

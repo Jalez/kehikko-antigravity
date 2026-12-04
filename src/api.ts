@@ -61,7 +61,8 @@ export interface Api {
    * stops following.
    */
   /** Where one conversation is (`agent.tasks`' view): its project and the place it is filed under. */
-  task?(session: string): Promise<TaskTarget>
+  /** Where one conversation is (`agent.tasks`' view); `projectPath`, the host's greeting, is looked in first (protocol 2.121.0). */
+  task?(session: string, projectPath?: string | null): Promise<TaskTarget>
   feed?(notices: boolean, heard: { state(stated: Stated): void; notice(notice: Notice): void; activity?(items: ActivityRow[]): void; sessions?(event?: SessionsChanged): void; context?(said: Metered): void; attached?(): void }, project?: string | null, page?: string): () => void
 }
 
@@ -90,8 +91,8 @@ export const api: Api = {
   async detach(projectPath, key, session) {
     answered(await ask('./api/detach', { body: { projectPath, key, session } }))
   },
-  async task(session) {
-    return answered(await ask<{ ok: true } & TaskTarget>('./api/task', { query: { session }, ticket: true }))
+  async task(session, projectPath) {
+    return answered(await ask<{ ok: true } & TaskTarget>('./api/task', { query: { session, ...(projectPath ? { projectPath } : {}) }, ticket: true }))
   },
   async told(projectPath, session) {
     return answered(await ask<{ ok: true; told: Told | null }>('./api/told', { query: { projectPath, session }, ticket: true })).told
