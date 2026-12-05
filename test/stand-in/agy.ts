@@ -47,8 +47,12 @@ if (argv[0] === '--help') {
   if (!process.env.STANDIN_OLD) out('  --conversation                  Resume a previous conversation by ID\n')
   out('  -i                              Short alias for --prompt-interactive\n')
   out('  --settings                      Settings for this session only, never saved: a JSON object of settings.json keys, inline or as a file path\n')
+  if (!process.env.STANDIN_NOREADS) out('  --mode                          Set the agent execution mode for this session (accept-edits, auto, plan)\n  --sandbox                       Run in a sandbox with terminal restrictions enabled\n')
   process.exit(0)
 }
+
+/* Protocol 2.126.0: each run that holds a conversation, as one JSON line of its arguments, for a test to read how it was run. */
+if (process.env.STANDIN_RUNS) appendFileSync(process.env.STANDIN_RUNS, `${JSON.stringify(argv)}\n`)
 
 const home = join(process.env.HOME ?? '/tmp', '.gemini', 'antigravity-cli')
 /* What is typed, read once for the question and the prompt alike. */

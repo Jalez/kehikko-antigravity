@@ -91,6 +91,8 @@ export interface Able {
   plugins?: boolean
   /** Whether this copy runs a session in the background that outlives this process. Not here (see `fresh`). */
   backgrounds?: boolean
+  /** Whether this copy can be held to reading (`--mode` with `plan`, and `--sandbox`): what a conversation that only reads is run with (`readOnly`, protocol 2.126.0). */
+  reads?: boolean
   /** Whether this copy takes settings for one process (`--settings`): how its status line is given. */
   settings?: boolean
 }
@@ -161,6 +163,8 @@ export interface Program {
   /** A new session; `line`, when said, is its first prompt (`agent.tasks`: the host's brief). */
   fresh(id: string, name?: string, line?: string): string[]
   resume(id: string, name?: string, line?: string): string[]
+  /** Protocol 2.126.0: the flags that hold a run to reading, added to every start and resume of a conversation that only reads. */
+  readOnly?(): string[]
   settled(projectPath: string, id: string, since: number): Promise<string | null>
   sessions(projectPath: string, also?: readonly string[]): Promise<Recorded[]>
   install(env?: NodeJS.ProcessEnv): Install
@@ -253,6 +257,19 @@ const NEEDS: readonly { said: string; test: RegExp }[] = [{ said: '--conversatio
 const ADD_DIR = /--add-dir\b/
 const SETTINGS_FLAG = /--settings\b/
 
+/**
+ * Protocol 2.126.0: how a conversation that only reads is run, on every start and resume, last on the line so the
+ * project's own mode setting cannot widen it (a flag given twice is the last one). Antigravity's own plan mode, in which it
+ * reads and plans and edits nothing, and its sandbox, which puts terminal restrictions on every command it runs. What it
+ * does not do: keep the PERSON from leaving plan mode in its own terminal (Shift+Tab) — that is the person's act, never
+ * the agent's. Its MCP tools are held by Kehikot's doors (only tools that read are listed to it). From the help:
+ *
+ *     --mode      Set the agent execution mode for this session (accept-edits, auto, plan)
+ *     --sandbox   Run in a sandbox with terminal restrictions enabled
+ */
+const READS = [/--mode\b[^\n]*\bplan\b/, /--sandbox\b/]
+export const READ_ONLY_ARGS = ['--mode', 'plan', '--sandbox'] as const
+
 const able = new Map<string, Able>()
 
 /**
@@ -283,11 +300,11 @@ async function supports(file: string): Promise<Able> {
   if (known) return known
   const help = await answered(file, ['--help'], environment())
   let said: Able
-  if (!help) said = { ok: true, missing: null, tells: false, lists: true, names: false, configures: false, plugins: false, backgrounds: false, settings: false }
+  if (!help) said = { ok: true, missing: null, tells: false, lists: true, names: false, configures: false, plugins: false, backgrounds: false, settings: false, reads: false }
   else {
     const missing = NEEDS.find((one) => !one.test.test(help))?.said ?? null
     const kit = ADD_DIR.test(help)
-    said = { ok: missing === null, missing, tells: kit, lists: true, names: false, configures: kit, plugins: kit, backgrounds: false, settings: SETTINGS_FLAG.test(help) }
+    said = { ok: missing === null, missing, tells: kit, lists: true, names: false, configures: kit, plugins: kit, backgrounds: false, settings: SETTINGS_FLAG.test(help), reads: READS.every((one) => one.test(help)) }
   }
   able.set(stamp, said)
   return said
@@ -767,6 +784,7 @@ const resume = (id: string, _name?: string, said?: string): string[] => {
 const kitArgs = (kitDir: string, settingsFile: string | null): string[] => ['--add-dir', kitDir, ...(settingsFile ? ['--settings', settingsFile] : [])]
 
 export const PROGRAM: Program = {
+  readOnly: () => [...READ_ONLY_ARGS],
   name: 'Antigravity',
   binary: BINARY,
   find,
