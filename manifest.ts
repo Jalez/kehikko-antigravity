@@ -184,7 +184,16 @@ export const MANIFEST: Manifest = manifestSchema.parse({
   services: {
     'conversations.finder': { name: 'Antigravity', program: 'Antigravity CLI', find: '/api/conversations/find', bring: '/api/conversations/bring' },
     /* `stop` (protocol 2.122.0, asked for a module since 2.125.0): a task's conversation is stopped as on a person's End. */
-    'agent.tasks': { name: 'Antigravity', program: 'Antigravity CLI', start: '/api/tasks/start', view: '/app?session={session}', stop: '/api/tasks/stop' },
+    /* `prepare` (protocol 2.126.0): a conversation that only reads, held to it by Antigravity's own plan mode and sandbox (`READ_ONLY_ARGS` in program.ts). */
+    'agent.tasks': {
+      name: 'Antigravity',
+      program: 'Antigravity CLI',
+      start: '/api/tasks/start',
+      view: '/app?session={session}',
+      stop: '/api/tasks/stop',
+      takes: ['prepare'],
+      reads: 'Antigravity runs in plan mode and in its sandbox, on every start and resume; it cannot keep you from leaving plan mode in its own terminal; its Kehikot doors list it only tools that read.',
+    },
     /* Messaging is the host's (protocol 2.96.0); this module delivers to its conversations and places an outside one (`/kehikot-here`). */
     'agent.delivery': { name: 'Antigravity CLI', program: 'Antigravity', deliver: DELIVER_PATH, adopt: ADOPT_SENTENCE },
   },
