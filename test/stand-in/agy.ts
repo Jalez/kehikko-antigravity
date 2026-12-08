@@ -53,6 +53,8 @@ if (argv[0] === '--help') {
 
 /* Protocol 2.126.0: each run that holds a conversation, as one JSON line of its arguments, for a test to read how it was run. */
 if (process.env.STANDIN_RUNS) appendFileSync(process.env.STANDIN_RUNS, `${JSON.stringify(argv)}\n`)
+/* Protocol 2.117.0: where each such run was, its working folder and the GIT_CEILING_DIRECTORIES it saw, for a test to read. */
+if (process.env.STANDIN_WHERE) appendFileSync(process.env.STANDIN_WHERE, `${JSON.stringify({ cwd: realpathSync(process.cwd()), ceiling: process.env.GIT_CEILING_DIRECTORIES ?? null })}\n`)
 
 const home = join(process.env.HOME ?? '/tmp', '.gemini', 'antigravity-cli')
 /* What is typed, read once for the question and the prompt alike. */

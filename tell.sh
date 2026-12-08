@@ -15,7 +15,9 @@
 #     conversation's id, which the CLI hands every hook as `conversationId`.
 #     Of what the CLI supplies on standard input — the prompt (`lastUserInput`),
 #     the tool's input, the model's name — nothing else is read, carried,
-#     stored or shown.
+#     stored or shown, but on AskUser the input itself, on a pipe, because the
+#     person is to be shown the question it asks (the server keeps its words and
+#     nothing else, `waitingOf` in live.ts).
 #   - Nothing is interpolated into a command. The values come from this
 #     module's own environment and the id is checked for its exact spelling;
 #     the secret never appears on a command line: it goes to curl on a pipe, so
@@ -69,6 +71,17 @@ if [ ! -t 0 ]; then
 fi
 extra=
 [ -n "$thread" ] && extra="&thread=$thread"
+
+# On AskUser only: the input, as it is, to the server, on descriptor 3 (a pipe, never a file or an argument).
+if [ "$event" = AskUser ] && [ -n "${input-}" ]; then
+  printf '%s' "$input" | {
+    printf 'header = "x-module-ticket: %s"\n' "$secret" |
+      "$curl" -q --config - --silent --max-time 2 --connect-timeout 1 --noproxy '*' --output /dev/null \
+        --header 'content-type: application/json' --data-binary @/dev/fd/3 \
+        --request POST "http://127.0.0.1:$port/api/state?event=$event&session=$session$extra" >/dev/null 2>&1
+  } 3<&0
+  answer
+fi
 
 printf 'header = "x-module-ticket: %s"\n' "$secret" |
   "$curl" -q --config - --silent --max-time 2 --connect-timeout 1 --noproxy '*' --output /dev/null \
