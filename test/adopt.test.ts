@@ -228,6 +228,7 @@ function world(silent = false) {
     supports: async () => ({ ok: true, missing: null, tells: false, lists: true, names: false, configures: false, plugins: false, settings: false }),
     active: async () => ({ known: true, active: [] }),
     settled: async () => (ptys.length && !silent ? REAL : null),
+    topOf: async () => (ptys.length && !silent ? { id: REAL } : null),
     sessions: async () => [],
   }
   const runs = new Runs({ program, screen: headless, every: null, watchEvery: null, spawn: (_file, args, options) => {
@@ -276,7 +277,7 @@ describe('start', () => {
     const said = await w.runs.task(dir, { epic: null, parts: [], kehikko: null }, '--yolo please')
     expect(said).toEqual({ ok: true, session: REAL })
     expect(w.ptys[0]!.args).toEqual(['-i', ' --yolo please'])
-    expect(homeOf(read(dir), REAL)).toBe('epic=-;parts=-;kehikko=-')
+    expect(homeOf(read(dir), REAL)).toBe(':kehikot.antigravity')
     w.runs.endAll()
   })
 
