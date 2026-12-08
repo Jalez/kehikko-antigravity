@@ -1,3 +1,4 @@
+import { settledTop, topOf, type Lineage, type Top } from 'kehikot-agent-kit/serve/top'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
@@ -166,6 +167,8 @@ export interface Program {
   /** Protocol 2.126.0: the flags that hold a run to reading, added to every start and resume of a conversation that only reads. */
   readOnly?(): string[]
   settled(projectPath: string, id: string, since: number): Promise<string | null>
+  /** The top-level conversation a recorded id belongs to (the kit's sub-agent rule, `topOf`): a sub-agent's is opened as its parent's; `orphan` when that is not here. */
+  topOf(projectPath: string, id: string): Promise<Top | null>
   sessions(projectPath: string, also?: readonly string[]): Promise<Recorded[]>
   install(env?: NodeJS.ProcessEnv): Install
   /** The environment the installer runs in: the one given, with the usual places added to PATH. */
@@ -425,11 +428,8 @@ export function headOf(id: string, _held?: ReadonlyMap<string, Recorded>, _live?
   return id
 }
 
-/** A place's name: one line, no control characters, never starting with a dash, short. */
-export function sessionName(words: readonly (string | null | undefined)[]): string {
-  const said = words.map((one) => (one ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ')
-  return said.replace(/^-+\s*/, '').slice(0, 120)
-}
+/** A place's name: one line, no control characters, never starting with a dash, short (the agent kit's). */
+export { sessionName } from 'kehikot-agent-kit/serve/names'
 
 /* ------------------------------------------------------------------------ *
  * A new session's id, which the CLI chooses
@@ -462,9 +462,22 @@ export function vouch(session: string): void {
   if (SESSION_ID.test(session)) VOUCHED.add(session)
 }
 
+/** A recorded conversation's parent: none. Antigravity's records name no parent (its subagents are child records of the session's own), so a recorded id is its own conversation. */
+const LINEAGE = async (_projectPath: string, _id: string): Promise<Lineage | null> => null
+
+/**
+ * Whose a recorded conversation is, for the kit's sub-agent rule: `undefined` when there is no record of it,
+ * `null` for a top-level conversation, its parent for a sub-agent's (`LINEAGE`).
+ */
+export async function lineageOf(projectPath: string, id: string): Promise<Lineage | null | undefined> {
+  const one = id
+  if (!(exists(projectPath, one))) return undefined
+  return LINEAGE(projectPath, one)
+}
+
+/** The conversation `id` is, once there is a record of it: its top-level conversation (the kit's rule), never a sub-agent's. */
 async function settled(projectPath: string, id: string): Promise<string | null> {
-  const real = LEARNED.get(id) ?? id
-  return exists(projectPath, real) ? real : null
+  return settledTop(LEARNED.get(id) ?? id, (one) => lineageOf(projectPath, one))
 }
 
 /** What `/kehikot-here` takes as a recorded conversation's folder: none is readable from the CLI's records. */
@@ -794,6 +807,7 @@ export const PROGRAM: Program = {
   fresh,
   resume,
   settled,
+  topOf: (projectPath, id) => topOf(id, (one) => lineageOf(projectPath, one)),
   sessions,
   install,
   installEnvironment,
