@@ -67,7 +67,7 @@ function needs(more: Partial<AdoptNeeds> = {}): AdoptNeeds & { toldOf: unknown[]
 describe('the manifest', () => {
   test('provides conversations.finder and agent.tasks, in shapes the protocol takes', () => {
     expect(serviceDescriptor('conversations.finder', MANIFEST.services?.['conversations.finder'])).toEqual({ name: 'Antigravity', program: 'Antigravity CLI', find: ROUTES.find, bring: ROUTES.bring })
-    expect(serviceDescriptor('agent.tasks', MANIFEST.services?.['agent.tasks'])).toEqual({ name: 'Antigravity', program: 'Antigravity CLI', start: ROUTES.start, view: '/app?session={session}', stop: ROUTES.stop, takes: ['prepare'], reads: expect.stringContaining('plan mode') })
+    expect(serviceDescriptor('agent.tasks', MANIFEST.services?.['agent.tasks'])).toEqual({ name: 'Antigravity', program: 'Antigravity CLI', start: ROUTES.start, view: '/app?session={session}', stop: ROUTES.stop, takes: ['folder', 'prepare'], reads: expect.stringContaining('plan mode') })
   })
 
   test('the view’s address names the conversation the page shows alone', () => {

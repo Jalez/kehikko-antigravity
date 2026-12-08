@@ -1,3 +1,5 @@
+import { startFolder } from 'kehikot-agent-kit/serve/folder'
+import { checkFolder } from './runFolder.ts'
 import {
   CONVERSATION_MATCHES,
   LIMITS,
@@ -75,7 +77,7 @@ export interface AdoptNeeds {
   /** The record changed: pages read their lists again; `assigned` puts it on screen at its place. */
   told(project: string, assigned?: { key: string; session: string }): void
   /** Start a new conversation with a brief (`task` in live.ts), its run under `id` when given (what `start` answered). */
-  task(project: string, place: NamedPlace, brief: string, title: string, id?: string, step?: TaskStep, prepare?: boolean): Promise<{ ok: true; session: string } | { ok: false; why: string }>
+  task(project: string, place: NamedPlace, brief: string, title: string, id?: string, step?: TaskStep, prepare?: boolean, folder?: string | null): Promise<{ ok: true; session: string } | { ok: false; why: string }>
   /** Stop a task started here (`Runs.stopTask`): by the id `start` answered, or the conversation's. */
   stop(session: string): AgentTaskStopResult
   /** Where `tasks.report` goes, for a test (the host this module was started by, otherwise). */
@@ -194,15 +196,18 @@ export function taskPlace(place: ConversationPlace | null): NamedPlace {
  * far longer than the host waits: the person was told it did not answer while the conversation
  * started anyway. What it came to goes to the host as `tasks.report`, said in the person's Inbox.
  */
-export async function startTask(params: { project: string; brief: string; place: ConversationPlace | null; title: string; step?: TaskStep; prepare?: true }, needs: AdoptNeeds): Promise<AgentTaskStartResult> {
+export async function startTask(params: { project: string; brief: string; place: ConversationPlace | null; title: string; step?: TaskStep; prepare?: true; folder?: string }, needs: AdoptNeeds): Promise<AgentTaskStartResult> {
   const root = projectRoot(params.project)
   if (!root.ok) return { outcome: 'declined', session: null, why: root.error.slice(0, 400), pending: false }
   if (!needs.program.find().file) return { outcome: 'declined', session: null, why: `${needs.program.name} is not installed on this computer.`, pending: false }
+  /* Protocol 2.117.0: in the folder it was sent (the space's worktree), or declined in the check's words; never run elsewhere instead. */
+  const where = startFolder(root.value, params.folder, checkFolder(root.value))
+  if (!where.ok) return { outcome: 'declined', session: null, why: where.why.slice(0, 400), pending: false }
   const id = needs.program.newId()
   return acceptTask(
     id,
     async () => {
-      const started = await needs.task(root.value, taskPlace(params.place), params.brief, params.title, id, params.step, params.prepare === true)
+      const started = await needs.task(root.value, taskPlace(params.place), params.brief, params.title, id, params.step, params.prepare === true, where.folder)
       return started.ok ? { ok: true, conversation: started.session } : { ok: false, why: started.why.slice(0, 400) }
     },
     { module: ID, ...needs.report, log: needs.report?.log ?? ((line) => console.log(`antigravity: ${line}`)) },

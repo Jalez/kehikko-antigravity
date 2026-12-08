@@ -84,10 +84,18 @@ describe('the report a session’s program makes', () => {
     expect(heard[0]!.headers.host).toBe(`127.0.0.1:${port}`)
   })
 
-  test('carries nothing the program handed it: the prompt and the tool’s input stay where they were', async () => {
+  test('on AskUser it hands the input over, as JSON, for the server to keep the question (and nothing else)', async () => {
     heard.length = 0
     expect((await ran('/bin/sh', [TELL, 'AskUser'], env(), HANDED)).out).toBe('{"decision":"allow"}\n')
+    expect(heard[0]!.url).toContain('event=AskUser')
+    expect(heard[0]!.headers['content-type']).toBe('application/json')
+    expect(JSON.parse(heard[0]!.body)).toEqual(JSON.parse(HANDED))
+  })
+
+  test('carries nothing the program handed it: the prompt and the tool’s input stay where they were', async () => {
+    heard.length = 0
     expect((await ran('/bin/sh', [TELL, 'PreInvocation'], env(), HANDED)).out).toBe('{}\n')
+    expect(heard.length).toBe(1)
     const sent = JSON.stringify(heard[0])
     expect(sent).not.toContain('nobody else')
     expect(sent).not.toContain('rm -rf')

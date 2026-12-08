@@ -194,7 +194,8 @@ export const MANIFEST: Manifest = manifestSchema.parse({
       start: '/api/tasks/start',
       view: '/app?session={session}',
       stop: '/api/tasks/stop',
-      takes: ['prepare'],
+      /* `folder` (protocol 2.117.0): a task runs in the space's worktree it was sent, and is resumed there (the kit's `serve/folder`). */
+      takes: ['folder', 'prepare'],
       reads: 'Antigravity runs in plan mode and in its sandbox, on every start and resume; it cannot keep you from leaving plan mode in its own terminal; its Kehikot doors list it only tools that read.',
     },
     /* Messaging is the host's (protocol 2.96.0); this module delivers to its conversations and places an outside one (`/kehikot-here`). */

@@ -1,4 +1,4 @@
-import { AGENT_DEFAULTS, agentSettingFields, agentSettingIssue, agentSettingsOf, type AgentSettings } from 'kehikot-agent-kit/serve/settings'
+import { AGENT_DEFAULTS, agentSettingFields, agentSettingIssue, agentSettingsOf, modelIssue, type AgentSettings } from 'kehikot-agent-kit/serve/settings'
 import { KEHIKOT_DIR, settingsDeclarationSchema, type SettingField } from 'kehikot-module-protocol'
 
 import { foldersIssue, foldersOf } from './folders.ts'
@@ -78,25 +78,14 @@ export interface Settings extends AgentSettings {
 
 export const DEFAULTS: Settings = { resumeCutOff: AGENT_DEFAULTS.resumeCutOff, model: AGENT_DEFAULTS.model, effort: 'default', mode: 'default', folders: [], wakeOnMessages: AGENT_DEFAULTS.wakeOnMessages, actOnMessages: AGENT_DEFAULTS.actOnMessages, remindTurnEnd: AGENT_DEFAULTS.remindTurnEnd }
 
-/** A model name as the CLI takes one: no quotes, nothing that is not a model's name ("Gemini 3.8 Flash (High)" has spaces and brackets). */
-const MODEL = /^[A-Za-z0-9][A-Za-z0-9 ._:/()-]{0,79}$/
-
-/**
- * Why `value` cannot be setting `key`, or null: the kit's one check, the folders by `foldersIssue`. Antigravity's
- * model names have spaces and brackets, which the kit's 0.3.0 model rule does not take yet; until it does, a
- * model is held to this module's rule (one name as `agy models` lists it).
- */
+/** Why `value` cannot be setting `key`, or null: the kit's one check (a model name as every agent module takes one, "Gemini 3.8 Flash (High)" included), the folders by `foldersIssue`. */
 export function settingIssue(key: string, value: unknown): string | null {
-  if (key === 'model' && typeof value === 'string') return value === '' || MODEL.test(value) ? null : 'A model is one name, as `agy models` lists it.'
   return agentSettingIssue(SETTINGS, key, value, foldersIssue)
 }
 
 /** Settings off a file, each value the default where the file says nothing it could be; folders by spelling only. */
 export function settingsOf(raw: unknown): Settings {
-  const out = agentSettingsOf(raw, SETTINGS, foldersOf, DEFAULTS)
-  const said = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
-  if (typeof said.model === 'string' && settingIssue('model', said.model) === null) out.model = said.model
-  return out
+  return agentSettingsOf(raw, SETTINGS, foldersOf, DEFAULTS)
 }
 
 /**
@@ -107,7 +96,7 @@ export function settingsOf(raw: unknown): Settings {
  */
 export function sessionFlags(settings: Settings): string[] {
   const out: string[] = []
-  if (settings.model && MODEL.test(settings.model)) out.push('--model', settings.model)
+  if (settings.model && modelIssue(settings.model) === null) out.push('--model', settings.model)
   if ((EFFORTS as readonly string[]).includes(settings.effort)) out.push('--effort', settings.effort)
   if ((MODES as readonly string[]).includes(settings.mode)) out.push('--mode', settings.mode)
   return out
