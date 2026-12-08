@@ -20,14 +20,13 @@ import { isKehikkoKey, kehikkoOf, placeKey, sortedParts, type Kehikko } from './
 import { readSpace, type SpaceStep } from './spaces.ts'
 import { PERSON_FRAME, cutOffs, cutOffWords, lastPrompt, midTurn, type CutOff } from './cutoff.ts'
 import { LABEL_CHARS, PROGRAM, TELLS, headOf, home, learnSession, learnedSession, learnTitle, oscEvents, recordFile, sessionName, vouch, type Active, type ActiveStatus, type HookGroup, type Program, type Running, type State } from './program.ts'
-import { PLACE_TOKEN, assign, attach, born, readsOnly, byToken, follow, homeOf, isDetached, markSession, markSessions, note, projectRoot, readPlaces, readRefusedFolders, readSettings, recordedIds, sighted, stayDetached, tokenFor, type KeptDecision, type NamedPlace, type PlaceEntry, type Places, type SessionEntry } from './record.ts'
+import { PLACE_TOKEN, assign, attach, born, readsOnly, byToken, follow, homeOf, isDetached, placeAt, markSession, markSessions, note, projectRoot, readPlaces, readRefusedFolders, readSettings, recordedIds, sighted, stayDetached, tokenFor, type KeptDecision, type NamedPlace, type PlaceEntry, type Places, type SessionEntry } from './record.ts'
 import { decisionReply, endReply, type AnswerWay, type Standing } from './told.ts'
 import { GUARD_MATCHER, GUARD_TIMEOUT, contextScriptIn, guardScriptIn, removeKit, sessionKit, sweepKits, writeHooks, writeSettings, writeUnguarded } from './skills.ts'
 import { WorkQueueLookup, askedProviders, type FindProviders } from './workQueue.ts'
 import { extraFolders, folderFlags, refusedLine } from './folders.ts'
 import { sessionFlags } from './settings.ts'
 import { configDirOf, freshToken, hostDoors, onStartingHost, withOwnDoor, hostPlace, type DoorsAsked, type HostPlace, type SessionDoor } from './doorConfig.ts'
-import { readPlaceKey } from './place.ts'
 import { type Found, type Told } from './research.ts'
 import { ID } from './manifest.ts'
 import { stepRecorder } from './stepRecord.ts'
@@ -2586,7 +2585,10 @@ export class Runs {
     const read = root.ok ? readPlaces(root.value) : null
     const recorded = read?.ok ? read.value : null
     const said = (conversation: string, key: string | null): RecordedPlace | null => {
-      const place = key ? readPlaceKey(key) : null
+      /* The kehikko off the record's entry, else the one the run was opened at (protocol 2.133.0 files by the space). */
+      const read = key ? placeAt(recorded, key) : null
+      const opened = run?.place ?? run?.at
+      const place = read && read.kehikko === null && opened && placeKey(opened) === key ? { ...read, kehikko: opened.kehikko } : read
       if (!place) return null
       /* The step it was started for (protocol 2.124.0), as the record keeps it, or the task's run before the record has it. */
       const entry = recorded && Object.hasOwn(recorded.sessions, conversation) ? recorded.sessions[conversation] : undefined
@@ -3299,7 +3301,7 @@ export class Runs {
       const words = label.replace(/\s+/g, ' ').trim().slice(0, kind === 'needs-decision' ? 1000 : 120)
       const told = { kind: kind as TurnKind, label: words }
       const end = turnEnd({ told, waking: 0 })
-      const at = hit.home ? readPlaceKey(hit.home) : null
+      const at = hit.home ? placeAt(read.value, hit.home) : null
       const place: NonNullable<ActivityRow['place']> = {}
       if (at?.epic) place.epic = at.epic
       if (at && at.parts.length > 0 && at.parts.length <= PLACE_PARTS) place.parts = [...at.parts]
