@@ -20,9 +20,9 @@ import { acceptTask, readJsonRequest, vouchHost, type Before } from 'kehikot-mod
 
 import { freshToken } from './doorConfig.ts'
 import { ID } from './manifest.ts'
-import { placeKey, readPlaceKey, sortedParts } from './place.ts'
+import { olderKey, placeKey, sortedParts } from './place.ts'
 import { hasRecord, type Program } from './program.ts'
-import { assign, disconnect, homeOf, projectRoot, readPlaces, tokenFor, type NamedPlace, type Places } from './record.ts'
+import { assign, disconnect, homeOf, placeAt, projectRoot, readPlaces, tokenFor, type NamedPlace, type Places } from './record.ts'
 
 /**
  * Adopting a tracker item no epic names (protocol 2.88.0): the two services the HOST calls on this
@@ -88,11 +88,12 @@ export function namedOf(place: ConversationPlace): NamedPlace {
 }
 
 /**
- * A key of this module's record as a protocol place, or null for none. A kehikko this module knows only
- * by an older host's row number has no key to say: it is said as none.
+ * A key of this module's record as a protocol place, or null for none. A place is filed by its space (protocol
+ * 2.133.0); the kehikko said is the one written beside it (`placeAt`). A kehikko this module knows only by an
+ * older host's row number has no key to say: it is said as none.
  */
-export function conversationPlaceOf(key: string | null): ConversationPlace | null {
-  const place = key ? readPlaceKey(key) : null
+export function conversationPlaceOf(key: string | null, places: Places | null = null): ConversationPlace | null {
+  const place = key ? placeAt(places, key) : null
   if (!place) return null
   return { epic: place.epic, parts: place.parts, kehikko: place.kehikko && 'key' in place.kehikko ? place.kehikko.key : null }
 }
@@ -135,7 +136,7 @@ export async function findConversations(params: ConversationsFindParams, needs: 
       lastActive: Math.max(0, Math.trunc(one.lastActive || 0)),
       match: ref ? 'mentioned' : 'folder',
       reason: ref ? `mentioned ${ref.trim()}` : 'worked in this repository',
-      place: conversationPlaceOf(homeOf(places, one.id)),
+      place: conversationPlaceOf(homeOf(places, one.id), places),
       running: running.has(one.id),
     })
   }
@@ -161,10 +162,10 @@ export function bringConversation(params: ConversationsBringParams, needs: Adopt
   }
   const now = homeOf(places, id)
   const from = params.from ? placeKey(namedOf(params.from)) : null
-  if (now !== from) return result('elsewhere', { place: conversationPlaceOf(now), why: now ? 'It is filed under another place.' : 'It is filed under no place.' })
+  if (now !== from) return result('elsewhere', { place: conversationPlaceOf(now, places), why: now ? 'It is filed under another place.' : 'It is filed under no place.' })
   const to = params.to ? namedOf(params.to) : null
   const key = to ? placeKey(to) : null
-  if (key === now) return result('brought', { place: conversationPlaceOf(now), resumed: needs.holding(project, id, to) })
+  if (key === now) return result('brought', { place: conversationPlaceOf(now, places), resumed: needs.holding(project, id, to) })
   if (to && key) {
     /* What `/kehikot-here` writes (here.ts): filed under the place, its own when the place had none, and its token. */
     const written = assign(project, to, id)
@@ -177,7 +178,8 @@ export function bringConversation(params: ConversationsBringParams, needs: Adopt
     if (!written.ok) return result('declined', { why: written.error })
     needs.told(project)
   }
-  return result('brought', { place: conversationPlaceOf(key), resumed: needs.holding(project, id, to) })
+  /* Where it was brought: the place asked for, its kehikko included. */
+  return result('brought', { place: to ? conversationPlaceOf(olderKey(to)) : null, resumed: needs.holding(project, id, to) })
 }
 
 /** The place a task is filed under: the one asked for, or the project's own (no epic, no parts, no kehikko). */
