@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { HOST_CALLER, SERVICE_CALLER_HEADER, SERVICE_PASS_HEADER, conversationsFindResult, serviceDescriptor } from 'kehikot-module-protocol'
+import { HOST_CALLER, SERVICE_CALLER_HEADER, SERVICE_PASS_HEADER, conversationsFindResult, serviceDescriptor, type ConversationPlace } from 'kehikot-module-protocol'
 import { vouchHost } from 'kehikot-module-protocol/serve'
 
 import { ROUTES, adoptDoor, bringConversation, findConversations, mentions, startTask, type AdoptNeeds } from '../adopt.ts'
@@ -128,7 +128,7 @@ describe('bring', () => {
     writeConversation(A)
     const n = needs()
     const said = bringConversation({ project: dir, session: A, to: WRITING, from: null }, n)
-    expect(said).toEqual({ outcome: 'brought', place: WRITING, resumed: false, why: '' })
+    expect(said).toEqual({ outcome: 'brought', place: { ...WRITING, space: ['thesis', 'methods'] }, resumed: false, why: '' })
     const after = read(dir)
     expect(homeOf(after, A)).toBe(placeKey(named(WRITING)))
     /* The place had none: it is the place's own now, and it has its token. */
@@ -144,7 +144,7 @@ describe('bring', () => {
     const before = JSON.stringify(read(dir))
     const said = bringConversation({ project: dir, session: A, to: WRITING, from: null }, needs())
     expect(said.outcome).toBe('elsewhere')
-    expect(said.place).toEqual(REVIEW)
+    expect(said.place).toEqual({ ...REVIEW, space: ['thesis'] })
     expect(JSON.stringify(read(dir))).toBe(before)
   })
 
@@ -172,7 +172,32 @@ describe('bring', () => {
     const held: unknown[] = []
     const said = bringConversation({ project: dir, session: A, to: WRITING, from: null }, needs({ holding: (p, s, place) => (held.push([p, s, place]), true) }))
     expect(said).toMatchObject({ outcome: 'brought', resumed: true })
-    expect(held).toEqual([[dir, A, named(WRITING)]])
+    expect(held).toEqual([[dir, A, { ...named(WRITING), space: [{ id: 'thesis' }, { id: 'methods' }] }]])
+  })
+
+  test('the whole space path, the same at every depth: Root, depth 1 and depth 4 are found, brought and said back where they are', async () => {
+    const depths: { place: ConversationPlace; space: string[] }[] = [
+      { place: { epic: null, parts: [], kehikko: 'k1a2b3c4' }, space: [] },
+      { place: { epic: 'thesis', parts: [], kehikko: 'k1a2b3c4', space: ['thesis'] }, space: ['thesis'] },
+      { place: { epic: 'thesis', parts: ['methods'], kehikko: 'k1a2b3c4', space: ['thesis', 'methods', 'errors', 'retries'] }, space: ['thesis', 'methods', 'errors', 'retries'] },
+    ]
+    for (const { place, space } of depths) {
+      /* Root's path is left unsaid until hosts read protocol 2.146.1: its epic, null, says it. */
+      const said = { ...place, ...(space.length ? { space } : {}) }
+      const dir = project()
+      sighted(dir, A, 'hook', 1000, 'loose')
+      writeConversation(A)
+      /* Brought there: filed under that space's own key, and said back as that place. */
+      expect(bringConversation({ project: dir, session: A, to: place, from: null }, needs())).toEqual({ outcome: 'brought', place: said, resumed: false, why: '' })
+      expect(homeOf(read(dir), A)).toBe(placeKey({ epic: place.epic, parts: place.parts, kehikko: null, space: space.map((id) => ({ id })) }))
+      /* Found there. */
+      const found = await findConversations({ project: dir, refs: ['!1'] }, needs())
+      expect(found.map((one) => one.place)).toEqual([said])
+      expect(conversationsFindResult.safeParse({ conversations: found }).success).toBe(true)
+      /* Brought from there, by the same place: the compare-and-set matches at every depth. */
+      expect(bringConversation({ project: dir, session: A, to: null, from: place }, needs()).outcome).toBe('brought')
+      expect(homeOf(read(dir), A)).toBeNull()
+    }
   })
 
   test('the handle `start` answered stands for the conversation it started', async () => {
