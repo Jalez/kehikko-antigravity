@@ -325,7 +325,7 @@ describe('start', () => {
 describe('only the host is answered', () => {
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     new Request(`http://127.0.0.1:8120${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
-  const info = (request: Request) => ({ asker: 'program' as const, url: new URL(request.url), ticket: null })
+  const info = (request: Request) => ({ asker: 'program' as const, url: new URL(request.url), ticket: null, secret: true, session: true })
 
   test('every route refuses a request the host does not vouch for, with 403, and reads nothing', async () => {
     let asked = 0

@@ -328,7 +328,7 @@ describe('its doors', () => {
     expect(skillTextIssue(text, 'kehikot-here')).toBeNull()
     const version = skillDeclarations()[0]!.version
     expect(MANIFEST.declares?.skills).toEqual([{ name: 'kehikot-here', summary: expect.any(String), version }])
-    expect(MANIFEST.declares?.agentSessions).toEqual({ loadsSkills: true, installsSkills: true })
+    expect(MANIFEST.declares?.agentSessions).toEqual({ loadsSkills: true, installsSkills: true, skillPrefix: '/' })
     expect(version).toMatch(/^[0-9a-f]{12}$/)
     /* The conversation's own id is the one Antigravity sets for every command it runs. */
     expect(text).toContain('session=$ANTIGRAVITY_CONVERSATION_ID')
