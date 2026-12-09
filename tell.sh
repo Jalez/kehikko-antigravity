@@ -55,6 +55,13 @@ case $port in '' | *[!0-9]*) answer ;; esac
 case $secret in '' | *[!0-9a-f]*) answer ;; esac
 case $session in '' | *[!0-9a-f-]*) answer ;; esac
 [ ${#port} -le 5 ] && [ ${#secret} -le 128 ] && [ ${#session} -le 64 ] && [ ${#event} -le 40 ] || answer
+# Kehikot's launch key (protocol 2.148.0), which the module's doors ask of every write: in this session's
+# environment when Kehikot started it, checked for its spelling, and sent on curl's config pipe, never argv.
+launch=${KEHIKOT_LAUNCH_SECRET-}
+case $launch in *[!A-Za-z0-9_-]*) launch= ;; esac
+launched=
+[ -z "$launch" ] || launched="header = \"authorization: Bearer $launch\""
+keyed() { printf 'header = "x-module-ticket: %s"\n%s\n' "$1" "$launched"; }
 
 # By its full name, so that nothing a project puts on PATH is run in its place.
 curl=/usr/bin/curl
@@ -75,7 +82,7 @@ extra=
 # On AskUser only: the input, as it is, to the server, on descriptor 3 (a pipe, never a file or an argument).
 if [ "$event" = AskUser ] && [ -n "${input-}" ]; then
   printf '%s' "$input" | {
-    printf 'header = "x-module-ticket: %s"\n' "$secret" |
+    keyed "$secret" |
       "$curl" -q --config - --silent --max-time 2 --connect-timeout 1 --noproxy '*' --output /dev/null \
         --header 'content-type: application/json' --data-binary @/dev/fd/3 \
         --request POST "http://127.0.0.1:$port/api/state?event=$event&session=$session$extra" >/dev/null 2>&1
@@ -83,7 +90,7 @@ if [ "$event" = AskUser ] && [ -n "${input-}" ]; then
   answer
 fi
 
-printf 'header = "x-module-ticket: %s"\n' "$secret" |
+keyed "$secret" |
   "$curl" -q --config - --silent --max-time 2 --connect-timeout 1 --noproxy '*' --output /dev/null \
     --request POST "http://127.0.0.1:$port/api/state?event=$event&session=$session$extra" >/dev/null 2>&1
 
