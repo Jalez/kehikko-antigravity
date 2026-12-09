@@ -66,7 +66,8 @@ case ${KEHIKOT_DIRECT-} in '' | 0) ;; *) direct=1 ;; esac
 # How long Kehikot is waited for, in seconds (KEHIKOT_GUARD_WAIT, for a test); not again while it stays away.
 wait=${KEHIKOT_GUARD_WAIT-20}
 case $wait in '' | *[!0-9]*) wait=20 ;; esac
-[ -n "$(/usr/bin/find "$here/away" -mmin -5 2>/dev/null)" ] && wait=0
+fresh=$(/usr/bin/find "$here/away" -mmin -5 2>/dev/null)
+[ -n "$fresh" ] && wait=0
 
 # One ask: the answer's body in $said, its HTTP status in $code (000: nothing answered); 1 for an address that is not loopback.
 ask() {
@@ -104,12 +105,12 @@ while :; do
     ask "$url" || continue
     case $code in
       200)
-        /bin/rm -f "$here/away"
+        [ ! -e "$here/away" ] || /bin/rm -f "$here/away"
         case $said in '{"decision":'*) printf '%s\n' "$said" ;; *) nothing ;; esac
         exit 0
         ;;
       204)
-        /bin/rm -f "$here/away"
+        [ ! -e "$here/away" ] || /bin/rm -f "$here/away"
         nothing
         ;;
       000 | 502 | 503 | 504) away=1 ;;
@@ -121,7 +122,9 @@ while :; do
   /bin/sleep 1
 done
 
-: >"$here/away" 2>/dev/null
+# Marked when there is no mark or it is five minutes old, never rewritten while it stands: a work
+# machine's antivirus scans every file written, and this runs before every guarded call.
+[ -n "$fresh" ] || : >"$here/away" 2>/dev/null
 # What the agent is told: this module's line beside the token (`kehikot/unguarded`, written from the work queue Kehikot
 # names, so it is that queue's own words), else only that the call ran unguarded.
 said=$(/usr/bin/head -c 8192 "$here/unguarded" 2>/dev/null)

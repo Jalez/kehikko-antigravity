@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { SaidLast } from '../doors.ts'
 import { TELL_ENV } from '../live.ts'
 import { PROGRAM } from '../program.ts'
 import { sessionKit, writeSettings } from '../skills.ts'
@@ -72,9 +73,31 @@ describe('the status line', () => {
     const all = posts.map((one) => decodeURIComponent(one.url)).join('\n')
     expect(all).not.toContain('example.com')
     expect(all).not.toContain(home)
-    /* What it last said is kept beside it, so the same thing is not said twice in a row. */
-    expect(readFileSync(join(kit.dir, 'kehikot', 'status.last'), 'utf8')).toContain(first.get('thread')!)
-    const urls = posts.map((one) => one.url)
-    expect(urls.every((url, i) => url !== urls[i - 1])).toBe(true)
+    /* Nothing is kept beside it: the module tells the same report again from news, in memory (`SaidLast`). */
+    expect(existsSync(join(kit.dir, 'kehikot', 'status.last'))).toBe(false)
+    expect(readdirSync(join(kit.dir, 'kehikot')).filter((name) => name.startsWith('status'))).toEqual([])
+  })
+})
+
+describe('the same status report again (SaidLast)', () => {
+  test('is known as said only after it was taken, per session', () => {
+    const said = new SaidLast()
+    expect(said.again('s1', 'a')).toBe(false)
+    said.heard('s1', 'a', true)
+    expect(said.again('s1', 'a')).toBe(true)
+    expect(said.again('s2', 'a')).toBe(false)
+    said.heard('s1', 'b', true)
+    expect(said.again('s1', 'a')).toBe(false)
+    said.heard('s1', 'c', false)
+    expect(said.again('s1', 'c')).toBe(false)
+    expect(said.again('s1', 'b')).toBe(false)
+  })
+
+  test('forgets the oldest session first', () => {
+    const said = new SaidLast(2)
+    said.heard('s1', 'a', true)
+    said.heard('s2', 'a', true)
+    said.heard('s3', 'a', true)
+    expect([said.again('s1', 'a'), said.again('s2', 'a'), said.again('s3', 'a')]).toEqual([false, true, true])
   })
 })

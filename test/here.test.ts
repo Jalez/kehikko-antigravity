@@ -11,7 +11,7 @@ import { Runs, headless, theRuns } from '../live.ts'
 import { placeKey } from '../place.ts'
 import { PROGRAM, type Active, type Program } from '../program.ts'
 import { writeConversation } from './transcripts.ts'
-import { assign, readPlaces } from '../record.ts'
+import { assign, readPlaces, flushRecord } from '../record.ts'
 import { ORIGIN_SLOT, VERSION_SLOT, fill, servedOrigin, skillDeclarations, skillTemplate, skillText } from '../skills.ts'
 import { CONFIG, HOME } from './setup.ts'
 
@@ -114,6 +114,7 @@ describe('which conversation the door believes', () => {
     m.page('page-aaaaaaaa', p, WRITING)
     const said = await here(A, '', m.needs)
     expect(said).toBe(`${SAID} This computer has no record of this Antigravity conversation, so nothing was assigned.`)
+    flushRecord()
     expect(existsSync(join(p, '.kehikot', 'antigravity', 'places.json'))).toBe(false)
   })
 
@@ -141,7 +142,9 @@ describe('which conversation the door believes', () => {
     m.page('page-bbbbbbbb', theirs, WRITING)
     const said = await here(A, '', m.needs)
     expect(said).toStartWith(`${SAID} No kehikko with an Antigravity container is on screen in `)
+    flushRecord()
     expect(existsSync(join(theirs, '.kehikot', 'antigravity', 'places.json'))).toBe(false)
+    flushRecord()
     expect(existsSync(join(mine, '.kehikot', 'antigravity', 'places.json'))).toBe(false)
   })
 
@@ -200,11 +203,13 @@ describe('what it assigns to', () => {
     const p = dir()
     m.hold(p)
     assign(p, REVIEW, C, { own: true })
+    flushRecord()
     const before = readFileSync(join(p, '.kehikot', 'antigravity', 'places.json'), 'utf8')
     m.runsIn(A, p)
     const said = await here(A, '', m.needs)
     expect(said).toContain('No kehikko with an Antigravity container is on screen in')
     expect(said).toContain('/kehikot-here kehikko: r9z8y7x6  (review)')
+    flushRecord()
     expect(readFileSync(join(p, '.kehikot', 'antigravity', 'places.json'), 'utf8')).toBe(before)
     /* Named, it goes there. */
     expect(await here(A, 'kehikko: r9z8y7x6', m.needs)).toStartWith(`${SAID} Assigned to review · space thesis.`)
@@ -230,6 +235,7 @@ describe('what it assigns to', () => {
     expect(said).toStartWith(`${SAID} 2 kehikot with an Antigravity container are on screen in`)
     expect(said).toContain('/kehikot-here kehikko: k1a2b3c4  (writing · space thesis › methods, on screen)')
     expect(said).toContain('/kehikot-here kehikko: r9z8y7x6  (review · space thesis, on screen)')
+    flushRecord()
     expect(existsSync(join(p, '.kehikot', 'antigravity', 'places.json'))).toBe(false)
     expect(await here(A, 'kehikko: k1a2b3c4 own', m.needs)).toStartWith(`${SAID} Assigned to writing · space thesis › methods.`)
     /* A page that stops following is forgotten. */
@@ -270,6 +276,7 @@ describe('“off”: disconnecting a conversation no container has on screen', (
     m.hold(p)
     m.runsIn(A, p)
     expect(await here(A, 'off', m.needs)).toBe(`${SAID} This conversation is not connected to any kehikko. Nothing changed.`)
+    flushRecord()
     expect(existsSync(join(p, '.kehikot', 'antigravity', 'places.json'))).toBe(false)
     expect(await here(B, 'off', m.needs)).toEndWith('so nothing was disconnected.')
   })
@@ -383,7 +390,9 @@ describe('its doors', () => {
     }
     const listed = (await answer('POST', '/mcp', none, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, null))?.body as { result: { tools: { name: string }[] } }
     expect(listed.result.tools.map((one) => one.name).filter((name) => /skill|install|assign/.test(name))).toEqual([])
+    flushRecord()
     expect(existsSync(join(CONFIG, 'skills'))).toBe(false)
+    flushRecord()
     expect(existsSync(join(HOME, '.claude', 'skills'))).toBe(false)
   })
 })

@@ -17,8 +17,10 @@
 #     estimate, and the conversation's title (which the module shows as its
 #     label). The account's email, the folder, the transcript's path, the quota
 #     are never read out of it.
-#   - Said only when something changed since the last time (kept beside this
-#     script, 0600): no request at all while nothing moves.
+#   - Said every time, and nothing kept on disk: the module compares it with
+#     what this session said last, in its memory, and takes the same again as
+#     nothing (`/api/status` in doors.ts). A file rewritten every 300 ms is one a
+#     work machine's antivirus scans every 300 ms.
 #   - The secret goes to curl on a pipe, never on a command line; only a port
 #     number is taken from the environment, and no proxy is used.
 #   - Never more than two seconds, every outcome exit 0, nothing printed.
@@ -65,12 +67,6 @@ output_tokens=$(num output_tokens)
 cost=$(num total_usd)
 model=$(word display_name)
 title=$(text conversation_title)
-
-line="$thread|$state|$asking|$used|$size|$input_tokens|$cache_read|$cache_write|$output_tokens|$cost|$model|$title"
-here=$(/usr/bin/dirname "$0")/kehikot
-last=$(/bin/cat "$here/status.last" 2>/dev/null)
-[ "$line" = "$last" ] && exit 0
-(umask 077 && printf '%s' "$line" >"$here/status.last") 2>/dev/null
 
 printf 'header = "x-module-ticket: %s"\n' "$secret" |
   "$curl" -q --config - --silent --max-time 2 --connect-timeout 1 --noproxy '*' --output /dev/null \
