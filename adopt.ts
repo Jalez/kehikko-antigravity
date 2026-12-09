@@ -22,7 +22,7 @@ import { acceptTask, readJsonRequest, vouchHost, type Before } from 'kehikot-mod
 
 import { freshToken } from './doorConfig.ts'
 import { ID } from './manifest.ts'
-import { olderKey, placeKey, sortedParts } from './place.ts'
+import { placeKey, sortedParts, spaceOf } from './place.ts'
 import { hasRecord, type Program } from './program.ts'
 import { assign, disconnect, homeOf, placeAt, projectRoot, readPlaces, tokenFor, type NamedPlace, type Places } from './record.ts'
 
@@ -84,20 +84,27 @@ export interface AdoptNeeds {
   report?: { env?: Record<string, string | undefined>; fetch?: typeof fetch; log?: (line: string) => void }
 }
 
-/** A protocol place as this module's record names one. Null is no place. */
+/** A protocol place as this module's record names one, its WHOLE space path at every depth (`spaceOf`: from `space`, else epic and parts). */
 export function namedOf(place: ConversationPlace): NamedPlace {
-  return { epic: place.epic, parts: sortedParts(place.parts), kehikko: place.kehikko ? { key: place.kehikko } : null }
+  return { epic: place.epic, parts: sortedParts(place.parts), kehikko: place.kehikko ? { key: place.kehikko } : null, space: spaceOf(place).map((id) => ({ id })) }
 }
 
 /**
- * A key of this module's record as a protocol place, or null for none. A place is filed by its space (protocol
- * 2.133.0); the kehikko said is the one written beside it (`placeAt`). A kehikko this module knows only by an
- * older host's row number has no key to say: it is said as none.
+ * A place of this module as the protocol says one: the epic and parts a host that reads them is told, the
+ * kehikko's key, and the whole space path by ids — at every depth, never cut to the depth-2 ancestor. Root's
+ * path, `[]`, is left unsaid until hosts read protocol 2.146.1 (before it a place's `space` needs one id, and
+ * the epic, null, already says Root). A kehikko this module knows only by an older host's row number has no
+ * key to say: it is said as none.
  */
+export function conversationPlace(place: Pick<NamedPlace, 'epic' | 'parts' | 'kehikko' | 'space'>): ConversationPlace {
+  const space = spaceOf(place)
+  return { epic: place.epic, parts: [...place.parts], kehikko: place.kehikko && 'key' in place.kehikko ? place.kehikko.key : null, ...(space.length ? { space } : {}) }
+}
+
+/** A key of this module's record as a protocol place, or null for none. A place is filed by its space (protocol 2.133.0); the kehikko said is the one written beside it (`placeAt`). */
 export function conversationPlaceOf(key: string | null, places: Places | null = null): ConversationPlace | null {
   const place = key ? placeAt(places, key) : null
-  if (!place) return null
-  return { epic: place.epic, parts: place.parts, kehikko: place.kehikko && 'key' in place.kehikko ? place.kehikko.key : null }
+  return place ? conversationPlace(place) : null
 }
 
 /** Whether a title names a ref: the spelling, case aside, not inside a longer word or number. */
@@ -180,8 +187,8 @@ export function bringConversation(params: ConversationsBringParams, needs: Adopt
     if (!written.ok) return result('declined', { why: written.error })
     needs.told(project)
   }
-  /* Where it was brought: the place asked for, its kehikko included. */
-  return result('brought', { place: to ? conversationPlaceOf(olderKey(to)) : null, resumed: needs.holding(project, id, to) })
+  /* Where it was brought: the place asked for, its kehikko and its whole space included. */
+  return result('brought', { place: to ? conversationPlace(to) : null, resumed: needs.holding(project, id, to) })
 }
 
 /** The place a task is filed under: the one asked for, or the project's own (no epic, no parts, no kehikko). */
