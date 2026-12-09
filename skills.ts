@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import { CLI_TOOLS, WELL_KNOWN, missingNeeds, moduleSkillsSchema, needSaid, skillPath, skillTextIssue, type EverywhereSkill, type KehikkoSkill, type ModuleSkill, type ProvidingManifest } from 'kehikot-module-protocol'
 import { originFor, preferred, registryDir } from 'kehikot-module-protocol/serve'
+import { writeWhenChanged, type TextFiles } from 'kehikot-agent-kit/record/quiet'
 
 import { configDirOf, mcpConfigJson, type SessionDoor } from './doorConfig.ts'
 import { ID, PREFERRED_PORT } from './manifest.ts'
@@ -492,7 +493,7 @@ export const CONTEXT_SCRIPT = join(import.meta.dirname, 'context.sh')
 /** The script a session's state hooks run (see `tell.sh`): this module's own copy, which a session reaches by its full path. */
 export const TELL_SCRIPT = join(import.meta.dirname, 'tell.sh')
 
-/** The script a session's status line runs (see `status.sh`), copied into its folder: it keeps what it last said beside itself. */
+/** The script a session's status line runs (see `status.sh`), copied into its folder. It keeps nothing on disk: the module tells the same report again from news (`/api/status`). */
 export const STATUS_SCRIPT = join(import.meta.dirname, 'status.sh')
 
 /** The script a session's tool hook runs, copied into its folder (see `guard.sh`, protocol 2.61.0). */
@@ -518,6 +519,22 @@ export const statusScriptIn = (dir: string): string => join(dir, 'status.sh')
 /** Where a session's folder keeps what `guard.sh` prints when Kehikot does not answer. */
 export const UNGUARDED_FILE = join('kehikot', 'unguarded')
 
+/** How that line is written: to a temporary file and renamed, as a hook may be reading it; not at all when it says the same (`writeWhenChanged`). */
+const UNGUARDED_FILES: TextFiles = {
+  read: (file) => {
+    try {
+      return readFileSync(file, 'utf8')
+    } catch {
+      return null
+    }
+  },
+  write: (file, text) => {
+    const temporary = `${file}.${process.pid}.tmp`
+    writeFileSync(temporary, text, { mode: 0o600 })
+    renameSync(temporary, file)
+  },
+}
+
 /**
  * Write what `guard.sh` prints when Kehikot does not answer into a session's folder, 0600, beside its
  * token — at its start and again whenever the work queue the host names changes. A folder without
@@ -525,10 +542,7 @@ export const UNGUARDED_FILE = join('kehikot', 'unguarded')
  */
 export function writeUnguarded(dir: string, line: string): boolean {
   try {
-    const file = join(dir, UNGUARDED_FILE)
-    const temporary = `${file}.${process.pid}.tmp`
-    writeFileSync(temporary, line, { mode: 0o600 })
-    renameSync(temporary, file)
+    writeWhenChanged(UNGUARDED_FILES, join(dir, UNGUARDED_FILE), line)
     return true
   } catch {
     return false

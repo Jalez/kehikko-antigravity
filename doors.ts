@@ -120,6 +120,26 @@ export const ADOPT = adoptDoor(() => {
 /** What this process is built from, said in the manifest, at `/healthz`, in the page and on every answer. */
 export const BUILD = establishBuild({ version: VERSION, dir: import.meta.dirname })
 
+/**
+ * The last report each session's status line made that was taken (`/api/status`), by session, so the same
+ * report again is told from news in memory and never from a file. The oldest is forgotten first.
+ */
+export class SaidLast {
+  private readonly said = new Map<string, string>()
+  constructor(private readonly most = 512) {}
+  /** Whether `report` is what `session` said last and was taken. */
+  again(session: string, report: string): boolean {
+    return this.said.get(session) === report
+  }
+  /** What `session` said, taken or not: only a report taken is remembered. */
+  heard(session: string, report: string, took: boolean): void {
+    this.said.delete(session)
+    if (took) this.said.set(session, report)
+    while (this.said.size > this.most) this.said.delete(this.said.keys().next().value!)
+  }
+}
+const STATUS_SAID = new SaidLast()
+
 const ok = (body: unknown): Reply => ({ status: 200, body })
 const bad = (why: string, status = 400): Reply => ({ status, body: { ok: false, error: why } })
 
@@ -795,7 +815,13 @@ export async function answer(
      word, a model's name and the conversation's title are taken (`readStatus` in live.ts). */
   if (path === '/api/status') {
     if (method !== 'POST') return bad('this door takes POST', 405)
-    const took = theRuns().statused(query.get('session') ?? '', ticket, query)
+    const session = query.get('session') ?? ''
+    /* status.sh says what it sees at every draw and keeps nothing on disk: the same report again, from
+       the same session with the same secret, is nothing new and is not handed on. */
+    const report = `${ticket ?? ''}\n${query}`
+    if (STATUS_SAID.again(session, report)) return { status: 204, body: null }
+    const took = theRuns().statused(session, ticket, query)
+    STATUS_SAID.heard(session, report, took)
     return took ? { status: 204, body: null } : bad('that is not a running session’s own report', 403)
   }
 
