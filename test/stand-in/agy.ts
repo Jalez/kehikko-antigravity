@@ -6,7 +6,8 @@
  * line given with `--settings`, and writes its state over OSC 7501. Never the real CLI, never an
  * account.
  *
- *   --help                 what `supports` reads. STANDIN_OLD=1: no --conversation; STANDIN_NOKIT=1: no --add-dir.
+ *   --help                 what `supports` reads. STANDIN_OLD=1: no --conversation; STANDIN_NOKIT=1: no --add-dir;
+ *                          STANDIN_NOAUTO=1: a --mode without auto.
  *   [--conversation <id> [-i <line>]] [--add-dir <dir>]… [--settings <file>] [--model m] [--effort e] [--mode m]
  *
  * Typed lines:
@@ -47,7 +48,7 @@ if (argv[0] === '--help') {
   if (!process.env.STANDIN_OLD) out('  --conversation                  Resume a previous conversation by ID\n')
   out('  -i                              Short alias for --prompt-interactive\n')
   out('  --settings                      Settings for this session only, never saved: a JSON object of settings.json keys, inline or as a file path\n')
-  if (!process.env.STANDIN_NOREADS) out('  --mode                          Set the agent execution mode for this session (accept-edits, auto, plan)\n  --sandbox                       Run in a sandbox with terminal restrictions enabled\n')
+  if (!process.env.STANDIN_NOREADS) out(`  --mode                          Set the agent execution mode for this session (${process.env.STANDIN_NOAUTO ? 'accept-edits, plan' : 'accept-edits, auto, plan'})\n  --sandbox                       Run in a sandbox with terminal restrictions enabled\n`)
   process.exit(0)
 }
 
