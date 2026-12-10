@@ -847,7 +847,7 @@ export async function answer(
   /* `agent.delivery` (protocol 2.96.0): the host knocks after it keeps a message in a project, and the
      module delivers to the conversations it runs there that have messages waiting (`messageDelivery`).
      The knock grants nothing: what a session may read is the host's to say when this module asks. */
-  if (path === DELIVER_PATH) return deliveryReply(method, body, async () => (await theRuns().delivery?.tick()) ?? 0)
+  if (path === DELIVER_PATH) return deliveryReply(method, body, async (_project, knock) => (await theRuns().delivery?.tick(knock.sessions)) ?? 0) // only the sessions the knock names (protocol 2.162.0)
 
   /* `/kehikot-here`, typed by a person in an Antigravity conversation (see here.ts): the skill
      posts the conversation's own id and the folder its command ran in. A program's door, with no
