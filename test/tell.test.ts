@@ -84,6 +84,16 @@ describe('the report a session’s program makes', () => {
     expect(heard[0]!.headers.host).toBe(`127.0.0.1:${port}`)
   })
 
+  test('carries Kehikot’s launch key as the bearer token when the session has one, and nothing for a misspelt one (protocol 2.148.0)', async () => {
+    const key = 'K'.repeat(43)
+    heard.length = 0
+    await ran('/bin/sh', [TELL, 'Stop'], env({ KEHIKOT_LAUNCH_SECRET: key }), HANDED)
+    await ran('/bin/sh', [TELL, 'Stop'], env({ KEHIKOT_LAUNCH_SECRET: 'not"a key' }), HANDED)
+    await ran('/bin/sh', [TELL, 'Stop'], env(), HANDED)
+    expect(heard.map((one) => one.headers.authorization)).toEqual([`Bearer ${key}`, undefined, undefined])
+    expect(heard.every((one) => one.ticket === SECRET)).toBe(true)
+  })
+
   test('on AskUser it hands the input over, as JSON, for the server to keep the question (and nothing else)', async () => {
     heard.length = 0
     expect((await ran('/bin/sh', [TELL, 'AskUser'], env(), HANDED)).out).toBe('{"decision":"allow"}\n')

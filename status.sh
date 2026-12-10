@@ -32,6 +32,13 @@ case $port in '' | *[!0-9]*) exit 0 ;; esac
 case $secret in '' | *[!0-9a-f]*) exit 0 ;; esac
 case $session in '' | *[!0-9a-f-]*) exit 0 ;; esac
 [ ${#port} -le 5 ] && [ ${#secret} -le 128 ] && [ ${#session} -le 64 ] || exit 0
+# Kehikot's launch key (protocol 2.148.0), which the module's doors ask of every write: in this session's
+# environment when Kehikot started it, checked for its spelling, and sent on curl's config pipe, never argv.
+launch=${KEHIKOT_LAUNCH_SECRET-}
+case $launch in *[!A-Za-z0-9_-]*) launch= ;; esac
+launched=
+[ -z "$launch" ] || launched="header = \"authorization: Bearer $launch\""
+keyed() { printf 'header = "x-module-ticket: %s"\n%s\n' "$1" "$launched"; }
 
 curl=/usr/bin/curl
 sed=/usr/bin/sed
@@ -68,7 +75,7 @@ cost=$(num total_usd)
 model=$(word display_name)
 title=$(text conversation_title)
 
-printf 'header = "x-module-ticket: %s"\n' "$secret" |
+keyed "$secret" |
   "$curl" -q --config - --silent --max-time 2 --connect-timeout 1 --noproxy '*' --output /dev/null \
     --request POST -G \
     --data-urlencode "session=$session" --data-urlencode "thread=$thread" --data-urlencode "state=$state" \

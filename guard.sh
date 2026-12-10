@@ -51,6 +51,12 @@ origin=$(/bin/cat "$here/origin" 2>/dev/null)
 stable=$(/bin/cat "$here/stable" 2>/dev/null)
 case $token in '' | *[!A-Za-z0-9_-]*) nothing ;; esac
 [ ${#token} -le 64 ] || nothing
+# Kehikot's launch key (protocol 2.148.0), which the module's doors ask of every write: in this session's
+# environment when Kehikot started it, checked for its spelling, and sent on curl's config pipe, never argv.
+launch=${KEHIKOT_LAUNCH_SECRET-}
+case $launch in *[!A-Za-z0-9_-]*) launch= ;; esac
+launched=
+[ -z "$launch" ] || launched="header = \"authorization: Bearer $launch\""
 
 curl=/usr/bin/curl
 sed=/usr/bin/sed
@@ -79,6 +85,7 @@ ask() {
       --header 'content-type: application/json' --data-binary @- --write-out '\n%{http_code}' \
       "$1/api/guard?session=$session&direct=$direct" 2>/dev/null 3<<EOF
 header = "x-module-ticket: $token"
+$launched
 EOF
 )
   code=$(printf '%s' "$out" | /usr/bin/tail -n 1)
