@@ -58,13 +58,13 @@ describe('the declaration', () => {
   test('is in the manifest, parses, is the person’s, and defaults to on as the file does', () => {
     expect(MANIFEST.declares.settings).toEqual(SETTINGS)
     expect(settingsDeclarationSchema.parse(SETTINGS)).toEqual(SETTINGS)
-    expect(SETTINGS.map((one) => one.key)).toEqual(['resumeCutOff', 'model', 'effort', 'mode', 'folders', 'remindTurnEnd', 'wakeOnMessages', 'actOnMessages'])
+    expect(SETTINGS.map((one) => one.key)).toEqual(['resumeCutOff', 'model', 'effort', 'mode', 'spaceRunMode', 'folders', 'remindTurnEnd', 'wakeOnMessages', 'actOnMessages'])
     expect(SETTINGS[0]).toMatchObject({ key: 'resumeCutOff', type: 'boolean', default: true, scope: 'project', personOnly: true })
     expect(SETTINGS.every((one) => one.personOnly)).toBe(true)
     expect(readSettings(project)).toEqual(DEFAULTS)
   })
 
-  test('none of them is about the sandbox, and the mode never approves commands by itself (no auto)', () => {
+  test('none of them is about the sandbox, and the mode of a session the person opens never approves commands by itself (no auto)', () => {
     expect(SETTINGS.map((one) => one.key).join(' ')).not.toMatch(/sandbox|permission/i)
     expect(SETTINGS.find((one) => one.key === 'mode')?.choices?.map((one) => one.value)).toEqual(['default', 'accept-edits', 'plan'])
     expect(sessionFlags({ ...DEFAULTS, mode: 'auto' })).toEqual([])

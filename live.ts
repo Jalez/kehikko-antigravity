@@ -27,13 +27,13 @@ import { contextOf, readStatus, type Context, type StatusSaid } from './meter.ts
 import { isKehikkoKey, kehikkoOf, placeKey, sortedParts, spaceOf, type Kehikko } from './place.ts'
 import { readSpace, type SpaceStep } from './spaces.ts'
 import { PERSON_FRAME, cutOffs, cutOffWords, lastPrompt, midTurn, type CutOff } from './cutoff.ts'
-import { LABEL_CHARS, PROGRAM, TELLS, headOf, home, learnSession, learnedSession, learnTitle, oscEvents, recordFile, vouch, type Active, type ActiveStatus, type HookGroup, type Program, type Running, type State } from './program.ts'
-import { PLACE_TOKEN, recordedFolder, assign, attach, born, currentAt, listedAt,readsOnly, byToken, follow, homeOf, isDetached, placeAt, markSession, markSessions, note, projectRoot, readPlaces, readRefusedFolders, readSettings, recordedIds, sighted, stayDetached, passToken, tokenFor, type KeptDecision, type NamedPlace, type PlaceEntry, type Places, type SessionEntry } from './record.ts'
+import { LABEL_CHARS, PROGRAM, TELLS, headOf, home, learnSession, learnedSession, learnTitle, oscEvents, recordFile, vouch, type Able, type Active, type ActiveStatus, type HookGroup, type Program, type Running, type State } from './program.ts'
+import { PLACE_TOKEN, recordedFolder, assign, attach, born, currentAt, listedAt,readsOnly, startedForSpace, byToken, follow, homeOf, isDetached, placeAt, markSession, markSessions, note, projectRoot, readPlaces, readRefusedFolders, readSettings, recordedIds, sighted, stayDetached, passToken, tokenFor, type KeptDecision, type NamedPlace, type PlaceEntry, type Places, type SessionEntry } from './record.ts'
 import { decisionReply, endReply, type AnswerWay, type Standing } from 'kehikot-agent-kit/serve/told'
 import { GUARD_MATCHER, GUARD_TIMEOUT, contextScriptIn, guardScriptIn, removeKit, sessionKit, sweepKits, writeHooks, writeSettings, writeUnguarded } from './skills.ts'
 import { WorkQueueLookup, askedProviders, keptAt, type FindProviders } from './workQueue.ts'
 import { extraFolders, folderFlags, refusedLine } from './folders.ts'
-import { sessionFlags } from './settings.ts'
+import { SPACE_RUN_YOURS, sessionFlags } from './settings.ts'
 import { configDirOf, freshToken, hostDoors, onStartingHost, withOwnDoor, hostPlace, type DoorsAsked, type HostPlace, type SessionDoor } from './doorConfig.ts'
 import { type Found, type Told } from './research.ts'
 import { ID } from './manifest.ts'
@@ -645,6 +645,11 @@ export interface Run {
   step?: TaskStep
   /** It only reads (protocol 2.126.0): every start and resume is held to it, and the record keeps it once the conversation is recorded. */
   prepare?: true
+  /**
+   * Kehikot started it for a space (`task`): it runs in the person's mode for those (`spaceRunMode`, `Program.permits`),
+   * and the record keeps it once the conversation is recorded, so every resume does too. Never from a page.
+   */
+  task?: true
   /**
    * The decision its agent asked the person for (`needs-decision`) and they have not answered: an
    * Inbox item of its own, kept through the turns that follow — a module's report or another session's
@@ -2266,6 +2271,19 @@ export class Runs {
     return recordedFolder(projectPath, id)
   }
 
+  /**
+   * The flags a conversation started for a space is run with: the person's "Permission mode for runs that spaces start"
+   * (`spaceRunMode`), when this copy lists that mode. One it does not list is said in the log, and the run gets the
+   * person's own default (the project's Agent mode, their Antigravity settings) rather than not running.
+   */
+  private spaceRunFlags(projectPath: string, able: Able): string[] {
+    const mode = readSettings(projectPath).spaceRunMode
+    if (mode === SPACE_RUN_YOURS || !this.program.permits) return []
+    const flags = this.program.permits(mode, able)
+    if (!flags.length) this.log(`antigravity: this ${this.program.name} does not list the mode "${mode}", so a run for a space starts in your own default mode`)
+    return flags
+  }
+
   async task(projectPath: string, place: NamedPlace, brief: string, title = '', waitMs = TASK_SETTLE_MS, given?: string, step?: TaskStep, prepare = false, folder?: string | null): Promise<{ ok: true; session: string } | { ok: false; why: string }> {
     const root = projectRoot(projectPath)
     if (!root.ok) return { ok: false, why: root.error }
@@ -2276,7 +2294,7 @@ export class Runs {
     /* One that only reads is told so first (protocol 2.126.0); its plan mode and sandbox are what hold it. */
     const said = prepare ? `${PREPARE_SAYS.brief}\n\n${brief}` : brief
     const line = said.startsWith('-') ? ` ${said}` : said
-    const run = await this.start(root.value, id, { what: 'session', projectPath: root.value, projectId: projectIdAt(root.value), place, session: null, unwatched: true, cols: 120, rows: 40, ...(folder ? { folder } : {}) }, line, { prepare })
+    const run = await this.start(root.value, id, { what: 'session', projectPath: root.value, projectId: projectIdAt(root.value), place, session: null, unwatched: true, cols: 120, rows: 40, ...(folder ? { folder } : {}) }, line, { prepare, task: true })
     if ('code' in run) return { ok: false, why: run.why }
     run.title = title
     if (step) run.step = step
@@ -2915,7 +2933,7 @@ export class Runs {
     void this.meter(run)
   }
 
-  private async start(projectPath: string, id: string, asked: Extract<Opening, { what: 'session' }>, brief?: string, asks: { prepare?: boolean } = {}): Promise<Run | Refusal> {
+  private async start(projectPath: string, id: string, asked: Extract<Opening, { what: 'session' }>, brief?: string, asks: { prepare?: boolean; task?: boolean } = {}): Promise<Run | Refusal> {
     const found = this.program.find()
     if (!found.file) return { code: CLOSED.missing, why: `${this.program.name} is not installed.` }
     /* The look at what a restart cut off goes first: it may be this very conversation. */
@@ -2953,6 +2971,10 @@ export class Runs {
     /* Protocol 2.126.0: a conversation that only reads is held to it on every start and resume, or not run at all. */
     const prepare = asks.prepare === true || readsOnly(projectPath, settled)
     if (prepare && (!able.reads || !this.program.readOnly)) return { code: CLOSED.failed, why: `This ${this.program.name} cannot be held to reading (it has no plan mode or no --sandbox), so the conversation that only reads was not run. Update ${this.program.name}.` }
+    /* A conversation Kehikot started for a space runs in the person's mode for those, at every start and resume; never
+       one the person opened, and never one that only reads (`readOnly` wins). */
+    const task = asks.task === true || startedForSpace(projectPath, settled)
+    const permits = task && !prepare ? this.spaceRunFlags(projectPath, able) : []
     /* Asked to report only when this copy runs per-run hooks and there is somewhere to report to.
        Otherwise the session has no state, and everything else is as it was. */
     const port = this.port()
@@ -3042,8 +3064,10 @@ export class Runs {
       /* Its own folder as a workspace root: its hooks, doors and skills; and its status line, for this one process. */
       ...(kit ? this.program.kitArgs(kit.dir, settingsFile) : []),
       ...folderFlags(folders),
-      /* The project's own choices of model, effort and mode (settings.ts); nothing about the sandbox. */
-      ...sessionFlags(settings),
+      /* The project's own choices of model, effort and mode (settings.ts); nothing about the sandbox. A run for a space
+         given the person's mode for those has that one `--mode` in place of the project's. */
+      ...sessionFlags(settings, permits.length === 0),
+      ...permits,
       /* Protocol 2.126.0: held to reading, last, so the project's own mode cannot widen it. */
       ...(prepare && this.program.readOnly ? this.program.readOnly() : []),
     ]
@@ -3132,6 +3156,7 @@ export class Runs {
       prompt: emptyPrompt(),
       ...(!settled && brief ? { briefed: true as const } : {}),
       ...(prepare ? { prepare: true as const } : {}),
+      ...(task ? { task: true as const } : {}),
     }
     this.runs.set(id, run)
     /* Had a turn before a restart (the kit's restart state): a question from it is a real one. */
@@ -3246,7 +3271,7 @@ export class Runs {
     if (run.place) {
       /* Started here: it belongs here from its first moment, with its token. */
       if (this.taskIds.has(run.id)) this.taskIds.add(run.settled)
-      const written = born(run.projectPath, run.place, run.settled, run.token, { label, lastActive: known?.lastActive, ...(run.step ? { step: run.step } : {}), ...(run.prepare ? { prepare: true } : {}), folder: run.folder ?? null })
+      const written = born(run.projectPath, run.place, run.settled, run.token, { label, lastActive: known?.lastActive, ...(run.step ? { step: run.step } : {}), ...(run.prepare ? { prepare: true } : {}), ...(run.task ? { task: true } : {}), folder: run.folder ?? null })
       if (!written.ok) this.log(`antigravity: ${written.error}`)
       run.place = null
       if (run.state) this.markWorking(run.projectPath, run.settled, run.state, !run.joined)

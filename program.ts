@@ -9,6 +9,7 @@ import { delimiter, join } from 'node:path'
 import { personEnv } from 'kehikot-module-protocol/serve'
 
 import { readPlaces } from './record.ts'
+import { SPACE_RUN_MODES } from './settings.ts'
 
 /**
  * The program this module opens, and everything that is specific to it.
@@ -41,9 +42,14 @@ import { readPlaces } from './record.ts'
  * again, behind a setting they can turn off (`RESUME_LINE` in live.ts). The one other first prompt
  * is a brief Kehikot itself starts a NEW conversation with, for a task the person approved
  * (`agent.tasks`, adopt.ts): only the host's own server can ask for it (`vouchHost`). And no flag that widens
- * what the program may do: never `--dangerously-skip-permissions`, never `--mode auto`, nothing
- * about the sandbox. A session opened here has exactly the permissions `agy` would have in any
- * terminal in that folder, but for the mode the person chose in Settings (settings.ts).
+ * what the program may do unless the person chose it: never `--dangerously-skip-permissions`; a
+ * session the person opens never gets `--mode auto`. A session opened here has exactly the
+ * permissions `agy` would have in any terminal in that folder, but for the mode the person chose in
+ * Settings (settings.ts). The one exception, also the person's choice: a conversation Kehikot starts
+ * for a space runs in the mode they picked for those ("Permission mode for runs that spaces start",
+ * `permits`: `auto` by default, which turns the CLI's sandbox on, or `accept-edits`), at every start
+ * and resume, and only when this copy's help lists that mode. One that only reads is held to reading
+ * (`readOnly`), and that wins.
  *
  * ## Every command line this module ever runs, and it is the whole list
  *
@@ -96,6 +102,8 @@ export interface Able {
   reads?: boolean
   /** Whether this copy takes settings for one process (`--settings`): how its status line is given. */
   settings?: boolean
+  /** The modes this copy's `--mode` lists, as its help spells them: what `permits` may pass. */
+  modes?: string[]
 }
 
 /** A session started or woken in the background, or why not. Never, here: the type stays for the interface. */
@@ -166,6 +174,11 @@ export interface Program {
   resume(id: string, name?: string, line?: string): string[]
   /** Protocol 2.126.0: the flags that hold a run to reading, added to every start and resume of a conversation that only reads. */
   readOnly?(): string[]
+  /**
+   * The flags that run a conversation Kehikot started for a space in the mode the person chose for those
+   * (`spaceRunMode`): none for their own default, and none for a mode this copy does not list (`Able.modes`).
+   */
+  permits?(mode: string, able: Pick<Able, 'modes'>): string[]
   settled(projectPath: string, id: string, since: number): Promise<string | null>
   /** The top-level conversation a recorded id belongs to (the kit's sub-agent rule, `topOf`): a sub-agent's is opened as its parent's; `orphan` when that is not here. */
   topOf(projectPath: string, id: string): Promise<Top | null>
@@ -273,6 +286,35 @@ const SETTINGS_FLAG = /--settings\b/
 const READS = [/--mode\b[^\n]*\bplan\b/, /--sandbox\b/]
 export const READ_ONLY_ARGS = ['--mode', 'plan', '--sandbox'] as const
 
+/**
+ * The modes a copy's help lists for `--mode`. From the help of agy 1.5.28, installed on 2026-12-10:
+ *
+ *     --mode      Set the agent execution mode for this session (accept-edits, auto, plan)
+ *
+ * None for a help without them.
+ */
+export function agentModes(help: string): string[] {
+  const listed = /--mode\b[^\n(]*\(([^)\n]*)\)/.exec(help)?.[1] ?? ''
+  return listed
+    .split(',')
+    .map((one) => one.trim())
+    .filter((one) => /^[a-z][a-z-]{0,31}$/.test(one))
+}
+
+/**
+ * `--mode <mode>` for a conversation Kehikot started for a space (`spaceRunMode` in settings.ts): only `auto` or
+ * `accept-edits` (`SPACE_RUN_MODES`), and only when this copy lists it. Nothing for the person's own default, for a mode
+ * this copy does not list, or for anything else a hand-edited file may name. `--dangerously-skip-permissions`, which
+ * approves every request, is never passed. The docs (antigravity.google/docs/cli/modes, /docs/sandbox): `auto` "enables
+ * the terminal sandbox automatically"; workspace edits and sandboxed commands run without asking, a command that must
+ * leave the sandbox runs without asking when the CLI judges it safe, and an irreversible one still asks. `accept-edits`
+ * "still asks before running terminal commands".
+ */
+export function spaceRunFlags(mode: string, able: Pick<Able, 'modes'>): string[] {
+  if (!(SPACE_RUN_MODES as readonly string[]).includes(mode) || !able.modes?.includes(mode)) return []
+  return ['--mode', mode]
+}
+
 const able = new Map<string, Able>()
 
 /**
@@ -303,11 +345,11 @@ async function supports(file: string): Promise<Able> {
   if (known) return known
   const help = await answered(file, ['--help'], environment())
   let said: Able
-  if (!help) said = { ok: true, missing: null, tells: false, lists: true, names: false, configures: false, plugins: false, backgrounds: false, settings: false, reads: false }
+  if (!help) said = { ok: true, missing: null, tells: false, lists: true, names: false, configures: false, plugins: false, backgrounds: false, settings: false, reads: false, modes: [] }
   else {
     const missing = NEEDS.find((one) => !one.test.test(help))?.said ?? null
     const kit = ADD_DIR.test(help)
-    said = { ok: missing === null, missing, tells: kit, lists: true, names: false, configures: kit, plugins: kit, backgrounds: false, settings: SETTINGS_FLAG.test(help), reads: READS.every((one) => one.test(help)) }
+    said = { ok: missing === null, missing, tells: kit, lists: true, names: false, configures: kit, plugins: kit, backgrounds: false, settings: SETTINGS_FLAG.test(help), reads: READS.every((one) => one.test(help)), modes: agentModes(help) }
   }
   able.set(stamp, said)
   return said
@@ -798,6 +840,7 @@ const kitArgs = (kitDir: string, settingsFile: string | null): string[] => ['--a
 
 export const PROGRAM: Program = {
   readOnly: () => [...READ_ONLY_ARGS],
+  permits: spaceRunFlags,
   name: 'Antigravity',
   binary: BINARY,
   find,
