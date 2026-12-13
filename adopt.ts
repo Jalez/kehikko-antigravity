@@ -167,7 +167,8 @@ export function bringConversation(params: ConversationsBringParams, needs: Adopt
   if (key === now) return result('brought', { place: conversationPlaceOf(now, places), resumed: needs.holding(project, id, to) })
   if (to && key) {
     /* What `/kehikot-here` writes (here.ts): filed under the place, its own when the place had none, and its token. */
-    const written = assign(project, to, id)
+    /* The place it leaves lets it go (#817): its Inbox line and its container follow it. */
+    const written = assign(project, to, id, { leaving: now })
     if (!written.ok) return result('declined', { why: written.error })
     tokenFor(project, id, freshToken)
     needs.told(project, { key, session: id })

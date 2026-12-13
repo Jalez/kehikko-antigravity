@@ -148,6 +148,17 @@ describe('bring', () => {
     expect(JSON.stringify(read(dir))).toBe(before)
   })
 
+  test('re-filed from one place to another, the old place lets it go (#817)', () => {
+    const dir = project()
+    assign(dir, named(REVIEW), A, { label: 'review work' })
+    writeConversation(A)
+    expect(bringConversation({ project: dir, session: A, to: WRITING, from: REVIEW }, needs()).outcome).toBe('brought')
+    const after = read(dir)
+    expect(after.places[placeKey(named(REVIEW))]?.sessions).toEqual([])
+    expect(after.places[placeKey(named(REVIEW))]?.own).toBeUndefined()
+    expect(homeOf(after, A)).toBe(placeKey(named(WRITING)))
+  })
+
   test('undo: to no place from the place it was brought to takes it back; from a place it has left, nothing changes', () => {
     const dir = project()
     sighted(dir, A, 'hook', 1000, 'loose')
