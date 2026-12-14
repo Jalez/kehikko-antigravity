@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { NOTES_MESSAGES_MOST, agentMessageSchema, agentChangesSchema, hostChangesSchema, type HostChanges, type AgentMessage, LIMITS, everywhereSkillSchema, type EverywhereSkill, kehikkoSkillsSchema, type KehikkoSkill, oneLine, placedGuardsSchema, type PlacedGuard, type AbsentModule, type SessionModule, noticeBoardSchema, type NoticeBoard } from 'kehikot-module-protocol'
-import { askedHosts, loopbackOrigin, doorUrl, stableDoors, startingHost } from 'kehikot-module-protocol/serve'
+import { askedHosts, launchHeaders, launchKeyOf, loopbackOrigin, doorUrl, stableDoors, startingHost } from 'kehikot-module-protocol/serve'
 
 import { ID } from './manifest.ts'
 import { PLACE_TOKEN } from './record.ts'
@@ -150,6 +150,13 @@ export interface HostPlace {
 }
 
 /**
+ * The launch key this module's sessions carry (docs/launch-secret.md in the host): the one Kehikot started it with, else the one the host it answers to keeps for its port (protocol 2.178.0, `launchKeyOf`). Null from a host that keeps none: then nothing changes.
+ */
+export function launchKey(env: Record<string, string | undefined> = process.env): string | null {
+  return launchKeyOf(askedHosts(env)[0], env)
+}
+
+/**
  * Ask the host for a session's doors and the modules on its kehikko (`POST /host/place`). Null
  * when no host answers or it refuses. Asked again with the same token, it is the kehikko as it is
  * now: what `context.ts` tells a running session changed.
@@ -162,7 +169,8 @@ export async function hostPlace(asked: DoorsAsked, options: { env?: Record<strin
     try {
       const response = await (options.fetch ?? fetch)(`${origin}/host/place`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        /* A program's write to the host: it carries the launch key (protocol 2.148.0), none from an older host. */
+        headers: { 'content-type': 'application/json', ...launchHeaders(launchKey(options.env ?? process.env)) },
         body: JSON.stringify({ module: ID, token: asked.token, project: asked.projectPath, projectId: asked.projectId, kehikko: asked.kehikko, messages: asked.messages !== false, ...(asked.notices ? { notices: true } : {}) }),
         signal: control.signal,
       })
@@ -274,14 +282,22 @@ export function serverName(name: string): string {
  * user's. The token is a pointer, not a credential (protocol 2.4.0, `PLACE_PARAM`): it names one
  * conversation's record and grants nothing a call could not do by naming the place. The agent can
  * read the folder (it is its workspace), which is no more than the doors it already calls.
+ *
+ * ## The launch key is written as it is
+ *
+ * A host that keeps a launch secret (protocol 2.148.0) answers a door only with it, as the bearer
+ * token. Antigravity's `mcp_config.json` takes `headers` for a server, and its documentation names no
+ * variable expansion in them, so the header is written whole — into this same 0600 file in a 0700
+ * folder, removed with the session. Without a secret (an older host) the doors are as they were.
  */
-export function mcpConfigJson(doors: readonly SessionDoor[]): { json: string; names: string[] } {
-  const servers: Record<string, { url: string }> = {}
+export function mcpConfigJson(doors: readonly SessionDoor[], secret: string | null = launchKey()): { json: string; names: string[] } {
+  const servers: Record<string, { url: string; headers?: { Authorization: string } }> = {}
+  const headers = secret ? { Authorization: launchHeaders(secret).authorization! } : null
   for (const door of doors) {
     if (door.transport !== 'http') continue
     const name = serverName(door.name)
     if (Object.hasOwn(servers, name)) continue
-    servers[name] = { url: door.url }
+    servers[name] = headers ? { url: door.url, headers } : { url: door.url }
   }
   return { json: `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`, names: Object.keys(servers) }
 }

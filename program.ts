@@ -6,7 +6,7 @@ import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
-import { personEnv } from 'kehikot-module-protocol/serve'
+import { askedHosts, LAUNCH_SECRET_ENV, launchKeyOf, personEnv } from 'kehikot-module-protocol/serve'
 
 import { readPlaces } from './record.ts'
 import { SPACE_RUN_MODES } from './settings.ts'
@@ -619,6 +619,11 @@ const NESTED = [
 function environment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = personEnv(env)
   for (const name of NESTED) delete out[name]
+  /* The launch key, for the session's hook scripts and env-var door configs: the one this module was started
+     with, else the host's (`launchKeyOf`, as `launchKey` in doorConfig.ts), so a session started before the host
+     asks for it still carries it once it does. None from a host that keeps none. */
+  const key = launchKeyOf(askedHosts(env)[0], env)
+  if (key) out[LAUNCH_SECRET_ENV] = key
   out.AGY_CLI_OSC7501 = 'on'
   out.AGY_CLI_OSC7501_MESSAGES = 'brief'
   return out
