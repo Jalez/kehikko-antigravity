@@ -1111,6 +1111,8 @@ export class Runs {
   private readonly recorder: TurnRecorder | null
   /** The runs started for a task (`startTask`), by their id and, once known, their conversation's: what `stop` may stop. */
   private readonly taskIds = new Set<string>()
+  /** Conversations that only read, by Antigravity's id, from the moment it is known: a resume before the record holds the mark (written after Antigravity is asked for the label) is held to reading all the same. */
+  private readonly readOnlyIds = new Set<string>()
   private readonly program: Program
   private readonly grace: number
   private readonly quiet: number
@@ -2788,7 +2790,7 @@ export class Runs {
 
     const able = await this.program.supports(found.file)
     /* Protocol 2.126.0: a conversation that only reads is held to it on every start and resume, or not run at all. */
-    const prepare = asks.prepare === true || readsOnly(projectPath, settled)
+    const prepare = asks.prepare === true || readsOnly(projectPath, settled) || (!!settled && this.readOnlyIds.has(settled))
     if (prepare && (!able.reads || !this.program.readOnly)) return { code: CLOSED.failed, why: `This ${this.program.name} cannot be held to reading (it has no plan mode or no --sandbox), so the conversation that only reads was not run. Update ${this.program.name}.` }
     /* A conversation Kehikot started for a space runs in the person's mode for those, at every start and resume; never
        one the person opened, and never one that only reads (`readOnly` wins). */
@@ -3082,6 +3084,7 @@ export class Runs {
     if (!run.settled) {
       run.settled = await this.program.settled(run.projectPath, run.id, run.startedAt)
       if (!run.settled) return
+      if (run.prepare) this.readOnlyIds.add(run.settled)
       for (const viewer of run.viewers) viewer.say({ exists: true, session: run.settled })
     }
     run.asked += 1
