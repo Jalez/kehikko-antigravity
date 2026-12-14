@@ -78,7 +78,7 @@ export interface AdoptNeeds {
   /** The record changed: pages read their lists again; `assigned` puts it on screen at its place. */
   told(project: string, assigned?: { key: string; session: string }): void
   /** Start a new conversation with a brief (`task` in live.ts), its run under `id` when given (what `start` answered). */
-  task(project: string, place: NamedPlace, brief: string, title: string, id?: string, step?: TaskStep, prepare?: boolean, folder?: string | null): Promise<{ ok: true; session: string } | { ok: false; why: string }>
+  task(project: string, place: NamedPlace, brief: string, title: string, id?: string, step?: TaskStep, prepare?: boolean, folder?: string | null, placeless?: boolean): Promise<{ ok: true; session: string } | { ok: false; why: string }>
   /** Stop a task started here (`Runs.stopTask`): by the id `start` answered, or the conversation's. */
   stop(session: string): AgentTaskStopResult
   /** Where `tasks.report` goes, for a test (the host this module was started by, otherwise). */
@@ -200,7 +200,7 @@ export async function startTask(params: { project: string; brief: string; place:
   return acceptTask(
     id,
     async () => {
-      const started = await needs.task(root.value, placeOfConversation(params.place), params.brief, params.title, id, params.step, params.prepare === true, where.folder)
+      const started = await needs.task(root.value, placeOfConversation(params.place), params.brief, params.title, id, params.step, params.prepare === true, where.folder, params.place === null)
       return started.ok ? { ok: true, conversation: started.session } : { ok: false, why: started.why.slice(0, 400) }
     },
     { module: ID, ...needs.report, log: needs.report?.log ?? ((line) => console.log(`antigravity: ${line}`)) },

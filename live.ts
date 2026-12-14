@@ -24,11 +24,11 @@ import { DECISION_EVENT, wakeMessages, RESEARCH_COMPLETE_EVENT, STALLED_EVENT, T
 
 import { emptyPrompt, promptAfter, typedByPerson, type Prompt } from 'kehikot-agent-kit/page/input'
 import { contextOf, readStatus, type Context, type StatusSaid } from './meter.ts'
-import { placeKey } from './place.ts'
+import { placeKey, spaceOf } from './place.ts'
 import { type SpaceStep } from './spaces.ts'
 import { PERSON_FRAME, cutOffs, cutOffWords, lastPrompt, midTurn, type CutOff } from './cutoff.ts'
 import { LABEL_CHARS, PROGRAM, TELLS, headOf, home, learnSession, learnedSession, learnTitle, oscEvents, recordFile, vouch, type Able, type Active, type ActiveStatus, type HookGroup, type Program, type Running, type State } from './program.ts'
-import { PLACE_TOKEN, recordedFolder, assign, attach, born, currentAt, listedAt,readsOnly, startedForSpace, byToken, follow, homeOf, isDetached, placeAt, markSession, markSessions, note, projectRoot, readPlaces, readRefusedFolders, readSettings, recordedIds, sighted, stayDetached, passToken, tokenFor, type KeptDecision, type NamedPlace, type PlaceEntry, type Places, type SessionEntry } from './record.ts'
+import { PLACE_TOKEN, recordedFolder, assign, attach, born, currentAt, listedAt,readsOnly, startedForSpace, byToken, follow, homeOf, isDetached, isPlaceless, placeAt, markSession, markSessions, note, projectRoot, readPlaces, readRefusedFolders, readSettings, recordedIds, sighted, stayDetached, passToken, tokenFor, type KeptDecision, type NamedPlace, type PlaceEntry, type Places, type SessionEntry } from './record.ts'
 import { readKeptGuards, writeKeptGuards } from './restarted.ts'
 import { decisionReply, endReply, type AnswerWay, type Standing } from 'kehikot-agent-kit/serve/told'
 import { GUARD_MATCHER, GUARD_TIMEOUT, contextScriptIn, guardScriptIn, removeKit, sessionKit, sweepKits, writeHooks, writeSettings, writeUnguarded } from './skills.ts'
@@ -550,6 +550,8 @@ export interface Run {
    * and the record keeps it once the conversation is recorded, so every resume does too. Never from a page.
    */
   task?: true
+  /** A task started with no place (Jalez/kehikko#827): recorded as listed where it opened, with no home and not as its own. */
+  placeless?: true
   /**
    * The decision its agent asked the person for (`needs-decision`) and they have not answered: an
    * Inbox item of its own, kept through the turns that follow — a module's report or another session's
@@ -2082,7 +2084,7 @@ export class Runs {
     return flags
   }
 
-  async task(projectPath: string, place: NamedPlace, brief: string, title = '', waitMs = TASK_SETTLE_MS, given?: string, step?: TaskStep, prepare = false, folder?: string | null): Promise<{ ok: true; session: string } | { ok: false; why: string }> {
+  async task(projectPath: string, place: NamedPlace, brief: string, title = '', waitMs = TASK_SETTLE_MS, given?: string, step?: TaskStep, prepare = false, folder?: string | null, placeless = false): Promise<{ ok: true; session: string } | { ok: false; why: string }> {
     const root = projectRoot(projectPath)
     if (!root.ok) return { ok: false, why: root.error }
     this.know(root.value)
@@ -2092,7 +2094,7 @@ export class Runs {
     /* One that only reads is told so first (protocol 2.126.0); its plan mode and sandbox are what hold it. */
     const said = prepare ? `${PREPARE_SAYS.brief}\n\n${brief}` : brief
     const line = said.startsWith('-') ? ` ${said}` : said
-    const run = await this.start(root.value, id, { what: 'session', projectPath: root.value, projectId: projectIdAt(root.value), place, session: null, unwatched: true, cols: 120, rows: 40, ...(folder ? { folder } : {}) }, line, { prepare, task: true })
+    const run = await this.start(root.value, id, { what: 'session', projectPath: root.value, projectId: projectIdAt(root.value), place, session: null, unwatched: true, cols: 120, rows: 40, ...(folder ? { folder } : {}) }, line, { prepare, task: true, placeless })
     if ('code' in run) return { ok: false, why: run.why }
     run.title = title
     if (step) run.step = step
@@ -2153,9 +2155,11 @@ export class Runs {
     for (const project of this.knownProjects()) {
       const read = readPlaces(project)
       if (!read.ok) continue
+      /* By its id: a task started with no place has no home, and is found all the same (Jalez/kehikko#827). */
+      if (!Object.hasOwn(read.value.sessions, session)) continue
       const home = homeOf(read.value, session)
-      if (!home || !Object.hasOwn(read.value.places, home)) continue
-      return { projectPath: project, projectId: projectIdAt(project), place: placeOf(read.value.places[home]!) }
+      const entry = home && Object.hasOwn(read.value.places, home) ? read.value.places[home]! : null
+      return { projectPath: project, projectId: projectIdAt(project), place: entry ? placeOf(entry) : { epic: null, parts: [], kehikko: null } }
     }
     return null
   }
@@ -2382,7 +2386,7 @@ export class Runs {
   startedOf(token: string): Started | null {
     const run = [...this.runs.values()].find((one) => one.what === 'session' && one.token === token && !one.ended)
     const issued = this.issued.get(token)
-    if (run) return { projectPath: run.projectPath, projectId: run.projectId, place: issued && placeKey(issued.place) === run.key ? issued.place : (run.at ?? run.place ?? issued?.place)! }
+    if (run) return { projectPath: run.projectPath, projectId: run.projectId, place: issued && placeKey(issued.place) === run.key ? issued.place : (run.at ?? run.place ?? issued?.place)!, ...(run.placeless ? { placeless: true as const } : {}) }
     return issued ?? null
   }
 
@@ -2754,7 +2758,7 @@ export class Runs {
     void this.meter(run)
   }
 
-  private async start(projectPath: string, id: string, asked: Extract<Opening, { what: 'session' }>, brief?: string, asks: { prepare?: boolean; task?: boolean } = {}): Promise<Run | Refusal> {
+  private async start(projectPath: string, id: string, asked: Extract<Opening, { what: 'session' }>, brief?: string, asks: { prepare?: boolean; task?: boolean; placeless?: boolean } = {}): Promise<Run | Refusal> {
     const found = this.program.find()
     if (!found.file) return { code: CLOSED.missing, why: `${this.program.name} is not installed.` }
     /* The look at what a restart cut off goes first: it may be this very conversation. */
@@ -2811,7 +2815,7 @@ export class Runs {
     let kehikkoSkills: HostPlace['kehikkoSkills'] = null
     if (able.configures) {
       token = (settled ? tokenFor(projectPath, settled, freshToken) : null) ?? freshToken()
-      this.issue(token, { projectPath, projectId, place: asked.place })
+      this.issue(token, { projectPath, projectId, place: asked.place, ...(asks.placeless && !settled ? { placeless: true as const } : {}) })
       const kehikko = asked.place.kehikko && 'key' in asked.place.kehikko ? asked.place.kehikko.key : null
       /* The doors and, beside them, the modules on the kehikko — the latter for the skills' needs:
          a module with no MCP door is on the kehikko all the same. */
@@ -2978,6 +2982,7 @@ export class Runs {
       ...(!settled && brief ? { briefed: true as const } : {}),
       ...(prepare ? { prepare: true as const } : {}),
       ...(task ? { task: true as const } : {}),
+      ...(asks.placeless && !settled ? { placeless: true as const } : {}),
     }
     this.runs.set(id, run)
     /* Had a turn before a restart (the kit's restart state): a question from it is a real one. */
@@ -3017,7 +3022,9 @@ export class Runs {
     /* Disconnected by a person: opening it again is not their say. It stays off every place until
        somebody assigns it (Connect, /kehikot-here). */
     const detached = read.ok && isDetached(read.value, run.settled)
-    const homeless = read.ok && !homeOf(read.value, run.settled)
+    /* A task started with no place is listed at the root, never filed there by being opened (Jalez/kehikko#827). */
+    const placeless = read.ok && isPlaceless(read.value, run.settled) && spaceOf(place).length === 0
+    const homeless = read.ok && !homeOf(read.value, run.settled) && !placeless
     const written = detached
       ? read
       : homeless
@@ -3093,7 +3100,9 @@ export class Runs {
     if (run.place) {
       /* Started here: it belongs here from its first moment, with its token. */
       if (this.taskIds.has(run.id)) this.taskIds.add(run.settled)
-      const written = born(run.projectPath, run.place, run.settled, run.token, { label, lastActive: known?.lastActive, ...(run.step ? { step: run.step } : {}), ...(run.prepare ? { prepare: true } : {}), ...(run.task ? { task: true } : {}), folder: run.folder ?? null })
+      /* A task started with no place, now or before a restart, is only listed where it opens (Jalez/kehikko#827). */
+      const record = readPlaces(run.projectPath)
+      const written = born(run.projectPath, run.place, run.settled, run.token, { label, lastActive: known?.lastActive, ...(run.step ? { step: run.step } : {}), ...(run.prepare ? { prepare: true } : {}), ...(run.task ? { task: true } : {}), ...(run.placeless || (record.ok && isPlaceless(record.value, run.settled)) ? { placeless: true } : {}), folder: run.folder ?? null })
       if (!written.ok) this.log(`antigravity: ${written.error}`)
       run.place = null
       if (run.state) this.markWorking(run.projectPath, run.settled, run.state, !run.joined)
