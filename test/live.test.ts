@@ -4317,6 +4317,24 @@ describe('the project’s other folders (“Other folders sessions may work in�
     expect(w.runs.restartIn(A, 'folders')).toBe(true)
     expect(w.logged.some((line) => line.includes('with the project’s other folders now'))).toBe(true)
   })
+
+  test('a session started in a worktree is told nothing changed when the same folders are saved again: compared as its start gave them, by its project', async () => {
+    const dir = project()
+    execFileSync('git', ['init', '-q', '-b', 'main', dir])
+    execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one'])
+    const tree = join(project(), 'wt')
+    execFileSync('git', ['-C', dir, 'worktree', 'add', '-q', '-b', 'space', tree])
+    /* The worktree itself listed beside the project: given by the project at the start, not by where the session runs. */
+    writeSettings(dir, { ...readSettings(dir), folders: [tree] })
+    const w = world()
+    const viewer = new Watcher()
+    const run = (await w.runs.open({ ...ask(dir, null), folder: tree }, viewer)) as Run
+    await settle()
+    expect(run.cwd).toBe(tree)
+    expect(run.folders).toEqual([tree])
+    w.runs.settingsSaved(dir)
+    expect(viewer.said.at(-1)).toMatchObject({ folders: 'same' })
+  })
 })
 
 describe('Disconnect sticks: nothing a run does puts a disconnected conversation back on a place', () => {
