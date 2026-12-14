@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { listing, runOf, type Listing } from '../doors.ts'
-import { CLOSED, Runs, activityRows, keptProjects, deliveryOf, endOf, sameProject, TELL_ENV, TICKET, fenced, headless, opening, quoted, readPlace, sayable, tellLine, type Follower, type RunsOptions, type Notice, type Opening, type Pty, type Run, type Stated, type Viewer } from '../live.ts'
+import { CLOSED, TYPING_QUIET_MS, Runs, activityRows, keptProjects, deliveryOf, endOf, sameProject, TELL_ENV, TICKET, headless, opening, quoted, readPlace, tellLine, type Follower, type RunsOptions, type Notice, type Opening, type Pty, type Run, type Stated, type Viewer } from '../live.ts'
 import { placeKey } from '../place.ts'
 import { HANDED_OFF, RESEARCH_LINE, SELF as CONTEXT_SELF, handedOff, type ToolAnswer, unguardedHook as UNGUARDED } from '../context.ts'
 import { WORK_QUEUE_FRESH_MS } from '../workQueue.ts'
+import { readKeptGuards } from '../restarted.ts'
 import { KEHIKKO_SKILLS_HEAD, NOTES_VERSION, UPDATED_HEAD, finishLine, mapLine, parentLine, spacesWorkLine, kehikkoSkillText, sessionNotes, type AbsentModule, type KehikkoSkill, type PlacedGuard, type ServiceProvider, type WorkQueue } from 'kehikot-module-protocol'
 import { freshToken } from '../doorConfig.ts'
 import { PROGRAM, TELLS, type Active, type Program, type Recorded } from '../program.ts'
@@ -36,8 +37,6 @@ import { answer } from '../doors.ts'
  * returning viewer is sent is exactly the thing worth being sure of.
  */
 
-const PORT = 8100
-const OK = { origin: `http://127.0.0.1:${PORT}`, host: `127.0.0.1:${PORT}` }
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
 const HERE = { epic: 'thesis', parts: ['methods'], kehikko: { id: 3 }, kehikkoName: 'writing' }
@@ -50,27 +49,6 @@ const project = () => {
 }
 afterAll(() => {
   for (const dir of made) rmSync(dir, { recursive: true, force: true })
-})
-
-describe('who may open a session', () => {
-  test('this module’s own page, on either spelling of loopback', () => {
-    expect(fenced(OK, PORT).ok).toBe(true)
-    expect(fenced({ origin: `http://localhost:${PORT}`, host: `localhost:${PORT}` }, PORT).ok).toBe(true)
-  })
-
-  test('another origin, no origin, a rebound host and another port are all refused', () => {
-    expect(fenced({ origin: 'https://evil.example', host: OK.host }, PORT).ok).toBe(false)
-    expect(fenced({ host: OK.host }, PORT).ok).toBe(false)
-    expect(fenced({ origin: OK.origin, host: 'evil.example' }, PORT).ok).toBe(false)
-    expect(fenced({ origin: 'http://127.0.0.1:7920', host: OK.host }, PORT).ok).toBe(false)
-  })
-
-  test('a close reason is cut by bytes, on a character boundary', () => {
-    const long = 'That did not carry this module’s ticket — '.repeat(6)
-    expect(Buffer.byteLength(sayable(long))).toBeLessThanOrEqual(123)
-    expect(sayable(long)).not.toContain('�')
-    expect(sayable('short')).toBe('short')
-  })
 })
 
 describe('the opening frame', () => {
@@ -1672,7 +1650,7 @@ describe('the activity list a page passes to the host', () => {
     expect(lists_).toEqual([[]])
     w.runs.heard(B, secretOf(w.ptys[0]!), 'PreInvocation')
     expect(lists_.at(-1)).toEqual([
-      { id: B, state: 'working', label: expect.stringContaining(B.slice(-8)), place: { epic: 'thesis', parts: ['methods', 'results'], space: ['thesis'], kehikko: '4072c9e5' }, since: run.stateSince, detail: 'working', session: B, project: dir },
+      { id: B, state: 'working', label: expect.stringContaining(B.slice(-8)), place: { epic: 'thesis', space: ['thesis'], kehikko: '4072c9e5' }, since: run.stateSince, detail: 'working', session: B, project: dir },
     ])
     w.runs.heard(B, secretOf(w.ptys[0]!), 'AskUser')
     expect(lists_.at(-1)![0]).toMatchObject({ state: 'attention', detail: 'can’t tell what it’s waiting for' })
@@ -1748,6 +1726,8 @@ describe('the activity list a page passes to the host', () => {
       expect(decisionRow()).toMatchObject({ state: 'attention', label: 'Merge now?', question: { text: 'Merge now?' }, session: B })
       expect(decisionRow()!.question).not.toHaveProperty('choices')
       expect(row()).toMatchObject({ state: 'done' })
+      /* A note typed just before: its Enter goes first (#751: the person's keys meanwhile would wait for it). */
+      await new Promise((done) => setTimeout(done, 400))
       /* The person types an answer and sends it: it goes. */
       w.later(60_000)
       w.runs.type(run, 'yes\r')
@@ -1827,7 +1807,7 @@ describe('the activity list a page passes to the host', () => {
       expect(keptOf(dir)).toBeUndefined()
     })
 
-    test('a question older than a day: its conversation is resumed for the person’s answer to it, and for nobody else', async () => {
+    test('a question older than a day: its conversation is resumed for an answer to it alone — the person’s or another conversation’s (#694) — never a notice', async () => {
       const { dir, w, run, hear } = await going()
       w.runs.tellFinished(run.token!, 'needs-decision', 'Which remote?')
       hear('Stop')
@@ -1840,7 +1820,7 @@ describe('the activity list a page passes to the host', () => {
       w.later(Date.now() + 25 * 60 * 60_000 - 1_000_000)
       expect(w.runs.deliverySessions().map((one) => one.key)).toEqual([B])
       const you = { module: 'kehikot.antigravity', session: B, place: { epic: null, parts: [], kehikko: null } }
-      const message = (id: number, person: boolean, to: Record<string, unknown>) => ({ id, at: '2026-10-31T14:00:00.000Z', from: { module: 'kehikot.other', name: 'Other', session: person ? null : 's', place: { epic: null, parts: [], kehikko: null }, person }, to, thread: null, body: 'origin' })
+      const message = (id: number, person: boolean, to: Record<string, unknown>, session: string | null = person ? null : 's') => ({ id, at: '2026-10-31T14:00:00.000Z', from: { module: 'kehikot.other', name: 'Other', session, place: { epic: null, parts: [], kehikko: null }, person }, to, thread: null, body: 'origin' })
       const waking = async (messages: unknown[]) => {
         const resumed: string[] = []
         w.runs.resumeFor = async (key) => (resumed.push(key), true)
@@ -1849,9 +1829,13 @@ describe('the activity list a page passes to the host', () => {
         return resumed
       }
       const session = { session: { module: 'kehikot.antigravity', session: B } }
-      expect(await waking([message(1, false, session)])).toEqual([])
+      /* A module's notice to it, and anything to everyone, wake nothing. */
+      expect(await waking([message(1, false, session, null)])).toEqual([])
+      expect(await waking([message(1, false, { project: true })])).toEqual([])
       expect(await waking([message(1, true, { project: true })])).toEqual([])
       expect(await waking([message(1, true, session)])).toEqual([B])
+      /* Another conversation's answer to it alone wakes it too (once per question: the kit's `answer-wake`). */
+      expect(await waking([message(2, false, session)])).toEqual([B])
     })
 
     test('a decision is withdrawn when the person sends, not at a key, a paste, a new line or an Enter that sends nothing', async () => {
@@ -2240,7 +2224,7 @@ describe('the activity list a page passes to the host', () => {
     w.runs.heard(two, secretOf(w.ptys[1]!), 'PreInvocation')
     /* The first stopped without a word (a stall, protocol 2.55.0): it needs the person, so it is first. */
     expect(lists_.at(-1)!.map((row) => [row.id, row.state, row.place])).toEqual([
-      [one, 'attention', { epic: 'thesis', parts: ['methods', 'results'], space: ['thesis'], kehikko: '4072c9e5' }],
+      [one, 'attention', { epic: 'thesis', space: ['thesis'], kehikko: '4072c9e5' }],
       [two, 'working', { epic: 'notes', space: ['notes'], kehikko: 'aaaa1111' }],
     ])
     w.runs.heard(one, secretOf(w.ptys[0]!), 'AskUser')
@@ -2282,10 +2266,12 @@ describe('the activity list a page passes to the host', () => {
     expect(lists_.length).toBe(before)
   })
 
-  test('more than 16 picked parts leave the parts out; more than 64 sessions are cut, finished last', () => {
+  test('the place is its space, never the parts picked there (the kit’s 0.3.12, Jalez/kehikko#672); more than 64 sessions are cut, finished last', () => {
     const many = (n: number): Run =>
       ({ what: 'session', ended: false, state: 'finished', id: `s${n}`, settled: `s${n}`, label: '', at: { epic: 'e', parts: Array.from({ length: n }, (_, i) => `p${i}`), kehikko: { id: 3 } }, stateSince: n, background: 0, turned: true, seen: false, looking: new Set() }) as unknown as Run
-    expect(activityRows([many(16)])[0]!.place).toEqual({ epic: 'e', parts: Array.from({ length: 16 }, (_, i) => `p${i}`), space: ['e'] })
+    /* An older place by epic and one part is that part's space; by several, the epic's space with no parts. */
+    expect(activityRows([many(1)])[0]!.place).toEqual({ epic: 'e', parts: ['p0'], space: ['e', 'p0'] })
+    expect(activityRows([many(16)])[0]!.place).toEqual({ epic: 'e', space: ['e'] })
     expect(activityRows([many(17)])[0]!.place).toEqual({ epic: 'e', space: ['e'] })
     const sixty = Array.from({ length: 70 }, (_, i) => ({ ...many(1), id: `x${i}`, settled: `x${i}`, stateSince: i, state: i === 0 ? 'needs-you' : 'finished' }) as unknown as Run)
     const rows = activityRows(sixty)
@@ -2743,6 +2729,34 @@ describe('a session started here knows its place and its kehikko’s modules, an
     /* Kept now: while the host is away again, the kept guards are used (stale or not), never "unknown". */
     down = true
     expect(((await w.runs.guard(B, token, shell('bun test'), false)) as ToolAnswer | null)?.overwrite).toHaveProperty('CommandLine')
+  })
+
+  test('the guards a session was given outlive a restart of this module while Kehikot is away: kept on disk by token, never run unguarded', async () => {
+    const dir = project()
+    const h = host([NOTES], [], [], [GUARD_QUEUE])
+    const configBase = project()
+    const w = world({ fetch, configures: true, plugins: true, doors: h.doors, place: h.place, configBase })
+    const run = (await w.runs.open(ask(dir, null, KEYED), new Watcher())) as Run
+    const token = run.token!
+    expect(((await w.runs.guard(B, token, shell('bun test'), false)) as ToolAnswer | null)?.overwrite).toHaveProperty('CommandLine')
+    /* The module starts again while the host is away: what the process before it kept is used. */
+    const away = async () => {
+      throw new Error('ECONNREFUSED')
+    }
+    const again = world({ fetch, configures: true, plugins: true, doors: h.doors, place: away, configBase })
+    expect(((await again.runs.guard(B, token, shell('bun test'), false)) as ToolAnswer | null)?.overwrite).toHaveProperty('CommandLine')
+    /* Kept by token in this user's folder, not in the session's own, which goes with the session. */
+    expect(readKeptGuards(again.runs.keptGuardsFile(token))?.guards).toEqual([GUARD_QUEUE])
+  })
+
+  test('a guard that cannot be decided lets the call run as written and says why in the log, never an error out of the hook', async () => {
+    const dir = project()
+    const { w, token } = await started(host([NOTES], [], [], [GUARD_QUEUE]), dir)
+    ;(w.runs as unknown as { startedOf: () => never }).startedOf = () => {
+      throw new Error('the record could not be read')
+    }
+    expect(await w.runs.guard(B, token, shell('bun test'), false)).toBeNull()
+    expect(w.logged.some((line) => line.includes('a guard could not be decided') && line.includes('the record could not be read'))).toBe(true)
   })
 
 
@@ -3535,6 +3549,39 @@ describe('a message is typed into its session (protocol 2.48.0)', () => {
     expect(w.runs.deliver(A, TEXT)).toBe(false)
   })
 
+  const MID = 'I think this looks good. Ar'
+
+  test('#751: the person’s keys that come while a message is typed wait for its Enter, and follow it whole', async () => {
+    const { w, run, tell } = await reporting()
+    tell('Stop')
+    w.later(1_000)
+    const before = w.ptys[0]!.typed.length
+    expect(w.runs.deliver(A, TEXT)).toBe(true)
+    /* They start typing in the 250 ms between the paste and its Enter. */
+    for (const key of MID) w.runs.type(run, key)
+    expect(w.ptys[0]!.typed.slice(before)).toEqual([PASTE])
+    await after(300)
+    expect(w.ptys[0]!.typed.slice(before)).toEqual([PASTE, '\r'])
+    await after(150)
+    /* After the message's Enter, in order and whole: their own line, which nothing of Kehikot's is in. */
+    expect(w.ptys[0]!.typed.slice(before)).toEqual([PASTE, '\r', ...MID])
+    expect(run.prompt.chars).toBe(MID.length)
+    expect(w.runs.deliver(A, TEXT)).toBe(false)
+  })
+
+  test('#751: a key a moment ago holds a message back, even with the line empty again', async () => {
+    const { w, run, tell } = await reporting()
+    tell('Stop')
+    w.later(1_000)
+    w.runs.type(run, 'A')
+    w.runs.type(run, '\x7f')
+    expect(run.prompt.chars).toBe(0)
+    expect(w.runs.deliverySessions().find((s) => s.key === A)!.state).toBe('typing')
+    expect(w.runs.deliver(A, TEXT)).toBe(false)
+    w.later(TYPING_QUIET_MS)
+    expect(w.runs.deliver(A, TEXT)).toBe(true)
+  })
+
   test('the protocol’s delivery over this module’s sessions: the body typed, control characters stripped, several in one paste, once', async () => {
     const { w, tell } = await reporting()
     tell('Stop')
@@ -3750,6 +3797,48 @@ describe('Compact and Clear: only at the prompt, only on a press', () => {
     expect(told.at(-1)).toBeNull()
     w.runs.told(dir, { key: placeKey(HERE), session: A })
     expect(told.at(-1)).toEqual({ key: placeKey(HERE), session: A })
+  })
+
+  test('a hook run inside a sub-agent names its thread: the run stays on the conversation that spawned it, and the thread is never filed', async () => {
+    const dir = project()
+    const w = world(TOLD)
+    w.records(dir, A, 'the parent')
+    const run = await w.runs.open(ask(dir, A), new Watcher())
+    if (!isRun(run)) throw new Error('not opened')
+    await settle()
+    expect(run.settled).toBe(A)
+    /* A sub-agent's thread has a record of its own, and settles as the conversation that spawned it. */
+    const child = '66666666-6666-4666-8666-666666666666'
+    w.records(dir, child, 'the sub-agent')
+    w.program.settled = async (_projectPath, id) => (id === child || id === A ? A : null)
+    expect(w.runs.heard(run.id, secretOf(w.ptys[0]!), 'PostToolUse', child)).toBe(true)
+    for (let tries = 0; tries < 8; tries += 1) await settle()
+    expect(run.settled).toBe(A)
+    expect(listed(dir)).toEqual([A])
+    const read = readPlaces(dir)
+    expect(read.ok && read.value.places[placeKey(HERE)]?.current).toBe(A)
+    expect(read.ok && Object.hasOwn(read.value.sessions, child)).toBe(false)
+  })
+
+  test('a hook run inside a sub-agent asks for its context under its thread: the thread is not filed where its conversation was started', async () => {
+    const dir = project()
+    const base = mkdtempSync(join(tmpdir(), 'kehikko-antigravity-plugin-'))
+    made.push(base)
+    const w = world({ configures: true, doors: async () => [], configBase: base })
+    w.records(dir, A, 'the parent')
+    const run = await w.runs.open(ask(dir, A), new Watcher())
+    if (!isRun(run) || !run.token) throw new Error('not opened with a token')
+    await settle()
+    expect(run.settled).toBe(A)
+    /* A sub-agent's thread has a record of its own, and settles as the conversation that spawned it. */
+    const child = '66666666-6666-4666-8666-666666666666'
+    w.records(dir, child, 'the sub-agent')
+    w.program.settled = async (_projectPath, id) => (id === child || id === A ? A : null)
+    await w.runs.context('PreInvocation', child, run.token)
+    for (let tries = 0; tries < 8; tries += 1) await settle()
+    expect(listed(dir)).toEqual([A])
+    const read = readPlaces(dir)
+    expect(read.ok && Object.hasOwn(read.value.sessions, child)).toBe(false)
   })
 
   test('after /clear and the run’s end, its token still names the conversation it was on, as its Inbox items did', async () => {
@@ -4227,6 +4316,24 @@ describe('the project’s other folders (“Other folders sessions may work in�
     expect(viewer.said.at(-1)).toEqual({ session: A, folders: 'same' })
     expect(w.runs.restartIn(A, 'folders')).toBe(true)
     expect(w.logged.some((line) => line.includes('with the project’s other folders now'))).toBe(true)
+  })
+
+  test('a session started in a worktree is told nothing changed when the same folders are saved again: compared as its start gave them, by its project', async () => {
+    const dir = project()
+    execFileSync('git', ['init', '-q', '-b', 'main', dir])
+    execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one'])
+    const tree = join(project(), 'wt')
+    execFileSync('git', ['-C', dir, 'worktree', 'add', '-q', '-b', 'space', tree])
+    /* The worktree itself listed beside the project: given by the project at the start, not by where the session runs. */
+    writeSettings(dir, { ...readSettings(dir), folders: [tree] })
+    const w = world()
+    const viewer = new Watcher()
+    const run = (await w.runs.open({ ...ask(dir, null), folder: tree }, viewer)) as Run
+    await settle()
+    expect(run.cwd).toBe(tree)
+    expect(run.folders).toEqual([tree])
+    w.runs.settingsSaved(dir)
+    expect(viewer.said.at(-1)).toMatchObject({ folders: 'same' })
   })
 })
 

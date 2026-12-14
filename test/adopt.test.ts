@@ -7,12 +7,12 @@ import { HOST_CALLER, SERVICE_CALLER_HEADER, SERVICE_PASS_HEADER, conversationsF
 import { vouchHost } from 'kehikot-module-protocol/serve'
 
 import { ROUTES, adoptDoor, bringConversation, findConversations, mentions, startTask, type AdoptNeeds } from '../adopt.ts'
-import { ADOPT } from '../doors.ts'
-import { Runs, headless, type Pty } from '../live.ts'
+import { ADOPT, listing, type Listing } from '../doors.ts'
+import { Runs, headless, type Pty, type Viewer } from '../live.ts'
 import { MANIFEST } from '../manifest.ts'
 import { placeKey } from '../place.ts'
 import { PROGRAM, type Program } from '../program.ts'
-import { assign, homeOf, ignore, isDetached, readPlaces, sighted } from '../record.ts'
+import { assign, homeOf, ignore, isDetached, ownOf, readPlaces, sighted } from '../record.ts'
 import { taskSession } from '../src/view/task.tsx'
 import { writeConversation } from './transcripts.ts'
 
@@ -148,6 +148,17 @@ describe('bring', () => {
     expect(JSON.stringify(read(dir))).toBe(before)
   })
 
+  test('re-filed from one place to another, the old place lets it go (#817)', () => {
+    const dir = project()
+    assign(dir, named(REVIEW), A, { label: 'review work' })
+    writeConversation(A)
+    expect(bringConversation({ project: dir, session: A, to: WRITING, from: REVIEW }, needs()).outcome).toBe('brought')
+    const after = read(dir)
+    expect(after.places[placeKey(named(REVIEW))]?.sessions).toEqual([])
+    expect(after.places[placeKey(named(REVIEW))]?.own).toBeUndefined()
+    expect(homeOf(after, A)).toBe(placeKey(named(WRITING)))
+  })
+
   test('undo: to no place from the place it was brought to takes it back; from a place it has left, nothing changes', () => {
     const dir = project()
     sighted(dir, A, 'hook', 1000, 'loose')
@@ -244,16 +255,16 @@ class FakePty implements Pty {
   }
 }
 
-/** Runs with a stand-in CLI: it says its conversation's id (`REAL`) once it has been started, unless `silent`. */
-function world(silent = false) {
+/** Runs with a stand-in CLI: it says its conversation's id (`REAL`) once it has been started, unless `silent`; or at once, when it `has` it already. */
+function world(silent = false, has = false) {
   const ptys: FakePty[] = []
   const program: Program = {
     ...PROGRAM,
     find: () => ({ file: '/fake/bin/agy', looked: ['/fake/bin'], usual: [] }),
     supports: async () => ({ ok: true, missing: null, tells: false, lists: true, names: false, configures: false, plugins: false, settings: false }),
     active: async () => ({ known: true, active: [] }),
-    settled: async () => (ptys.length && !silent ? REAL : null),
-    topOf: async () => (ptys.length && !silent ? { id: REAL } : null),
+    settled: async () => (has || (ptys.length && !silent) ? REAL : null),
+    topOf: async () => (has || (ptys.length && !silent) ? { id: REAL } : null),
     sessions: async () => [],
   }
   const runs = new Runs({ program, screen: headless, every: null, watchEvery: null, spawn: (_file, args, options) => {
@@ -304,6 +315,77 @@ describe('start', () => {
     expect(w.ptys[0]!.args).toEqual(['-i', ' --yolo please'])
     expect(homeOf(read(dir), REAL)).toBe(':kehikot.antigravity')
     w.runs.endAll()
+  })
+
+  /* Jalez/kehikko#827: a task the host starts with NO place is listed at the root, and is never the root's own nor its home. */
+  const ROOT = { epic: null, parts: [] as string[], kehikko: null }
+  const ROOT_KEY = placeKey(ROOT)
+  const viewer: Viewer = { output() {}, say() {}, close() {} }
+  /** The host's `start` with no place, through the door's own wiring (doors.ts `ADOPT`): every argument passed on. */
+  async function placelessTask(dir: string, w: ReturnType<typeof world>) {
+    let reported: (params: unknown) => void = () => {}
+    const report = new Promise((done) => (reported = done))
+    const fetch = (async (_url: string, init?: RequestInit) => {
+      reported(JSON.parse(String(init?.body)).params)
+      return Response.json({ ok: true, data: { outcome: 'told', why: '' } })
+    }) as unknown as typeof globalThis.fetch
+    const said = await startTask(
+      { project: dir, brief: 'Look into the list', place: null, title: 'Look' },
+      needs({
+        program: { ...PROGRAM, find: () => ({ file: '/fake/bin/agy', looked: [], usual: [] }), newId: () => 'h-handle' },
+        task: (p, place, brief, title, id, step, prepare, folder, placeless) => w.runs.task(p, place, brief, title, undefined, id, step, prepare, folder, placeless),
+        report: { env: { KEHIKOT_HOST: 'http://127.0.0.1:4170' }, fetch, log: () => {} },
+      }),
+    )
+    expect(said).toMatchObject({ outcome: 'started' })
+    expect(await report).toMatchObject({ conversation: REAL, outcome: 'started' })
+  }
+
+  test('a task started with no place is listed at the root, with no home, and opening it there does not make it the root’s own', async () => {
+    const dir = project()
+    const w = world()
+    await placelessTask(dir, w)
+    let after = read(dir)
+    expect(after.places[ROOT_KEY]?.sessions).toContain(REAL)
+    expect(after.places[ROOT_KEY]?.own).toBeUndefined()
+    expect(ownOf(after, ROOT_KEY)).toBeNull()
+    expect(after.sessions[REAL]?.home).toBeUndefined()
+    expect(homeOf(after, REAL)).toBeNull()
+    expect(after.sessions[REAL]?.task).toBe(true)
+    const said = (await listing(dir, ROOT_KEY, w.runs)) as Listing
+    expect(said.sessions.map((one) => one.id)).toContain(REAL)
+    expect(said.own).toBeNull()
+    /* The page opens it at the root: listed there, still not its own, still no home. */
+    expect('code' in (await w.runs.open({ what: 'session', projectPath: dir, place: ROOT, session: REAL, cols: 100, rows: 30 }, viewer))).toBe(false)
+    after = read(dir)
+    expect(after.places[ROOT_KEY]?.own).toBeUndefined()
+    expect(ownOf(after, ROOT_KEY)).toBeNull()
+    expect(after.sessions[REAL]?.home).toBeUndefined()
+    expect(homeOf(after, REAL)).toBeNull()
+    w.runs.endAll()
+  })
+
+  test('after a restart a task started with no place is still found by its id, listed at the root, and not its own', async () => {
+    const dir = project()
+    const w = world()
+    await placelessTask(dir, w)
+    w.runs.endAll()
+    /* A restart: a fresh `Runs` over the same project record, which it knows of by its folder. */
+    const again = world(false, true)
+    expect(again.runs.taskTarget(REAL, dir)).toMatchObject({ projectPath: dir, place: { epic: null, parts: [] } })
+    const said = (await listing(dir, ROOT_KEY, again.runs)) as Listing
+    expect(said.sessions.map((one) => one.id)).toContain(REAL)
+    expect(said.own).toBeNull()
+    /* Found by its id from the projects it knows too, with no project named (the scan once read only a home). */
+    expect(again.runs.taskTarget(REAL)).toMatchObject({ projectPath: dir, place: { epic: null, parts: [] } })
+    expect('code' in (await again.runs.open({ what: 'session', projectPath: dir, place: ROOT, session: REAL, cols: 100, rows: 30 }, viewer))).toBe(false)
+    const after = read(dir)
+    expect(after.places[ROOT_KEY]?.sessions).toContain(REAL)
+    expect(after.places[ROOT_KEY]?.own).toBeUndefined()
+    expect(ownOf(after, ROOT_KEY)).toBeNull()
+    expect(after.sessions[REAL]?.home).toBeUndefined()
+    expect(homeOf(after, REAL)).toBeNull()
+    again.runs.endAll()
   })
 
   test('a CLI that has not said its conversation within the wait is reported failed, in words, and runs on under its run’s id', async () => {

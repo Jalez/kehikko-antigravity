@@ -10,7 +10,13 @@ and cannot do, and what is documented but not measured.
 - **Nothing in `~/.gemini` is written.** Everything a session is given is in its own folder
   (`sessionKit` in skills.ts), passed as `--add-dir`, and its status line as `--settings <file>`:
   hooks, doors, skills, status line. Never `~/.gemini/config/*`, never
-  `--dangerously-skip-permissions`, never `--mode auto`, never a sandbox flag.
+  `--dangerously-skip-permissions`, never a sandbox flag of our own choosing.
+- **`--mode auto` only where the person chose it, for runs Kehikot starts for a space.**
+  "Permission mode for runs that spaces start" (`spaceRunMode`, person-only) gives a conversation
+  started through `agent.tasks` (`task: true` in the record) `--mode auto` (the default; it turns
+  the CLI's sandbox on) or `--mode accept-edits`, at every start and resume, only when the copy's
+  help lists the mode (`agentModes`). A conversation the person opens never gets it; a read-only
+  (`prepare`) run keeps `--mode plan --sandbox`, which wins.
 - **A session's state is told, never read off the screen**: hooks (`tell.sh`), OSC 7501 reports on
   the pty (`oscEvents`), and the status line (`status.sh`). Each only says a state word and the
   conversation id; nothing a person wrote is read.

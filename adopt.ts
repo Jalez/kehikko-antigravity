@@ -22,7 +22,8 @@ import { acceptTask, readJsonRequest, vouchHost, type Before } from 'kehikot-mod
 
 import { freshToken } from './doorConfig.ts'
 import { ID } from './manifest.ts'
-import { placeKey, sortedParts, spaceOf } from './place.ts'
+import { conversationPlace, placeOfConversation } from 'kehikot-agent-kit/page/place'
+import { placeKey } from './place.ts'
 import { hasRecord, type Program } from './program.ts'
 import { assign, disconnect, homeOf, placeAt, projectRoot, readPlaces, tokenFor, type NamedPlace, type Places } from './record.ts'
 
@@ -77,29 +78,18 @@ export interface AdoptNeeds {
   /** The record changed: pages read their lists again; `assigned` puts it on screen at its place. */
   told(project: string, assigned?: { key: string; session: string }): void
   /** Start a new conversation with a brief (`task` in live.ts), its run under `id` when given (what `start` answered). */
-  task(project: string, place: NamedPlace, brief: string, title: string, id?: string, step?: TaskStep, prepare?: boolean, folder?: string | null): Promise<{ ok: true; session: string } | { ok: false; why: string }>
+  task(project: string, place: NamedPlace, brief: string, title: string, id?: string, step?: TaskStep, prepare?: boolean, folder?: string | null, placeless?: boolean): Promise<{ ok: true; session: string } | { ok: false; why: string }>
   /** Stop a task started here (`Runs.stopTask`): by the id `start` answered, or the conversation's. */
   stop(session: string): AgentTaskStopResult
   /** Where `tasks.report` goes, for a test (the host this module was started by, otherwise). */
   report?: { env?: Record<string, string | undefined>; fetch?: typeof fetch; log?: (line: string) => void }
 }
 
-/** A protocol place as this module's record names one, its WHOLE space path at every depth (`spaceOf`: from `space`, else epic and parts). */
-export function namedOf(place: ConversationPlace): NamedPlace {
-  return { epic: place.epic, parts: sortedParts(place.parts), kehikko: place.kehikko ? { key: place.kehikko } : null, space: spaceOf(place).map((id) => ({ id })) }
-}
-
-/**
- * A place of this module as the protocol says one: the epic and parts a host that reads them is told, the
- * kehikko's key, and the whole space path by ids — at every depth, never cut to the depth-2 ancestor. Root's
- * path, `[]`, is left unsaid until hosts read protocol 2.146.1 (before it a place's `space` needs one id, and
- * the epic, null, already says Root). A kehikko this module knows only by an older host's row number has no
- * key to say: it is said as none.
+/*
+ * Both ways are the kit's (`placeOfConversation`, `conversationPlace`): the WHOLE space path at every depth, never
+ * cut to the depth-2 ancestor. Root's path, `[]`, is left unsaid until hosts read protocol 2.147.1
+ * (`ROOT_SPACE_SAID`). A protocol place of null asked for is the project itself, Root.
  */
-export function conversationPlace(place: Pick<NamedPlace, 'epic' | 'parts' | 'kehikko' | 'space'>): ConversationPlace {
-  const space = spaceOf(place)
-  return { epic: place.epic, parts: [...place.parts], kehikko: place.kehikko && 'key' in place.kehikko ? place.kehikko.key : null, ...(space.length ? { space } : {}) }
-}
 
 /** A key of this module's record as a protocol place, or null for none. A place is filed by its space (protocol 2.133.0); the kehikko said is the one written beside it (`placeAt`). */
 export function conversationPlaceOf(key: string | null, places: Places | null = null): ConversationPlace | null {
@@ -170,14 +160,15 @@ export function bringConversation(params: ConversationsBringParams, needs: Adopt
     return result('no-such-session', { why: 'This project has no Antigravity conversation by that id on this computer.' })
   }
   const now = homeOf(places, id)
-  const from = params.from ? placeKey(namedOf(params.from)) : null
+  const from = params.from ? placeKey(placeOfConversation(params.from)) : null
   if (now !== from) return result('elsewhere', { place: conversationPlaceOf(now, places), why: now ? 'It is filed under another place.' : 'It is filed under no place.' })
-  const to = params.to ? namedOf(params.to) : null
+  const to = params.to ? placeOfConversation(params.to) : null
   const key = to ? placeKey(to) : null
   if (key === now) return result('brought', { place: conversationPlaceOf(now, places), resumed: needs.holding(project, id, to) })
   if (to && key) {
     /* What `/kehikot-here` writes (here.ts): filed under the place, its own when the place had none, and its token. */
-    const written = assign(project, to, id)
+    /* The place it leaves lets it go (#817): its Inbox line and its container follow it. */
+    const written = assign(project, to, id, { leaving: now })
     if (!written.ok) return result('declined', { why: written.error })
     tokenFor(project, id, freshToken)
     needs.told(project, { key, session: id })
@@ -189,11 +180,6 @@ export function bringConversation(params: ConversationsBringParams, needs: Adopt
   }
   /* Where it was brought: the place asked for, its kehikko and its whole space included. */
   return result('brought', { place: to ? conversationPlace(to) : null, resumed: needs.holding(project, id, to) })
-}
-
-/** The place a task is filed under: the one asked for, or the project's own (no epic, no parts, no kehikko). */
-export function taskPlace(place: ConversationPlace | null): NamedPlace {
-  return place ? namedOf(place) : { epic: null, parts: [], kehikko: null }
 }
 
 /**
@@ -214,7 +200,7 @@ export async function startTask(params: { project: string; brief: string; place:
   return acceptTask(
     id,
     async () => {
-      const started = await needs.task(root.value, taskPlace(params.place), params.brief, params.title, id, params.step, params.prepare === true, where.folder)
+      const started = await needs.task(root.value, placeOfConversation(params.place), params.brief, params.title, id, params.step, params.prepare === true, where.folder, params.place === null)
       return started.ok ? { ok: true, conversation: started.session } : { ok: false, why: started.why.slice(0, 400) }
     },
     { module: ID, ...needs.report, log: needs.report?.log ?? ((line) => console.log(`antigravity: ${line}`)) },
