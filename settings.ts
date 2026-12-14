@@ -13,10 +13,17 @@ import { foldersIssue, foldersOf } from './folders.ts'
  * costs; the mode is how often the CLI asks before it acts.
  *
  * What is NOT a setting here, on purpose: the sandbox, `--dangerously-skip-permissions` and the
- * `auto` mode (which approves commands by itself). A session opened here has the sandbox and
- * permissions the same `agy` would have in a terminal in that folder, and nothing on this page or
- * this door can widen them beyond the mode the person picks here, which the CLI also offers with
- * Shift+Tab.
+ * `auto` mode (which approves commands by itself) for a session the person opens. A session opened
+ * here has the sandbox and permissions the same `agy` would have in a terminal in that folder, and
+ * nothing on this page or this door can widen them beyond the mode the person picks here, which the
+ * CLI also offers with Shift+Tab.
+ *
+ * The one exception is the person's own choice, "Permission mode for runs that spaces start"
+ * (`spaceRunMode`): a conversation Kehikot starts for a space (`agent.tasks`'s `start`) runs with
+ * nobody watching, so the person may let it run in `auto` (the default: the CLI's sandbox turned on,
+ * workspace edits and sandboxed commands without asking, a command that would leave the sandbox
+ * judged by the CLI and an irreversible one still asked) or `accept-edits`. Never
+ * `--dangerously-skip-permissions`, which approves everything.
  *
  * "Other folders sessions may work in" (`folders`) is the one that reaches past the project: each
  * folder becomes one more `--add-dir`, so a session reads there as it reads in its project, without
@@ -36,6 +43,17 @@ export const SETTINGS_FILE = `${KEHIKOT_DIR}/antigravity/settings.json`
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 /** The modes `agy --mode` takes that never approve a command by themselves (`auto` does, so it is not offered). */
 const MODES = ['accept-edits', 'plan'] as const
+
+/**
+ * "Permission mode for runs that spaces start" (`spaceRunMode`): the `agy --mode` a conversation Kehikot starts for a
+ * space (`agent.tasks`'s `start`: start_in_space, a plan's step) runs in, at every start and resume (`spaceRunFlags`
+ * in program.ts). This value is the person's own default: no flag of its own, the project's "Agent mode" and their
+ * Antigravity settings decide, as before. A conversation the person opens never gets it, and one that only reads
+ * stays held to reading. `--dangerously-skip-permissions` is never offered or passed.
+ */
+export const SPACE_RUN_YOURS = 'yours'
+/** The modes a run for a space may be given: none of them approves everything. */
+export const SPACE_RUN_MODES = ['auto', 'accept-edits'] as const
 
 export const SETTINGS: SettingField[] = agentSettingFields(
   {
@@ -67,6 +85,21 @@ export const SETTINGS: SettingField[] = agentSettingFields(
       default: 'default',
       personOnly: true,
     },
+    /* Right after the Agent mode it stands in for, among the module's own (the kit keeps the folders and the protocol's three last). */
+    {
+      key: 'spaceRunMode',
+      label: 'Permission mode for runs that spaces start',
+      description:
+        'For conversations Kehikot starts for a space, never for ones you open. Nobody is watching those, so a permission question stops one until somebody answers it. A run that only reads stays read-only whatever this says. Applies when a run starts or resumes.',
+      type: 'choice',
+      choices: [
+        { value: SPACE_RUN_YOURS, label: 'Your default: asks as the Agent mode above says, so it usually stalls' },
+        { value: 'auto', label: 'Auto: sandboxed, works without asking; asks before irreversible commands' },
+        { value: 'accept-edits', label: 'Accept edits: edits freely; asks before every command, so it stalls' },
+      ],
+      default: 'auto',
+      personOnly: true,
+    },
   ]),
 )
 
@@ -74,9 +107,11 @@ export const SETTINGS: SettingField[] = agentSettingFields(
 export interface Settings extends AgentSettings {
   effort: string
   mode: string
+  /** The mode a conversation Kehikot starts for a space runs in (`SPACE_RUN_YOURS` for the person's own). */
+  spaceRunMode: string
 }
 
-export const DEFAULTS: Settings = { resumeCutOff: AGENT_DEFAULTS.resumeCutOff, model: AGENT_DEFAULTS.model, effort: 'default', mode: 'default', folders: [], wakeOnMessages: AGENT_DEFAULTS.wakeOnMessages, actOnMessages: AGENT_DEFAULTS.actOnMessages, remindTurnEnd: AGENT_DEFAULTS.remindTurnEnd }
+export const DEFAULTS: Settings = { resumeCutOff: AGENT_DEFAULTS.resumeCutOff, model: AGENT_DEFAULTS.model, effort: 'default', mode: 'default', folders: [], wakeOnMessages: AGENT_DEFAULTS.wakeOnMessages, actOnMessages: AGENT_DEFAULTS.actOnMessages, remindTurnEnd: AGENT_DEFAULTS.remindTurnEnd, spaceRunMode: 'auto' }
 
 /** Why `value` cannot be setting `key`, or null: the kit's one check (a model name as every agent module takes one, "Gemini 3.8 Flash (High)" included), the folders by `foldersIssue`. */
 export function settingIssue(key: string, value: unknown): string | null {
@@ -92,12 +127,13 @@ export function settingsOf(raw: unknown): Settings {
  * The arguments a project's settings give a session started or resumed here: `--model`, `--effort`
  * and `--mode`, each for that one session (`agy --help`: "for the current CLI session"). Nothing for
  * a setting left at its default — the person's own Antigravity settings then decide, as in any
- * terminal.
+ * terminal. `withMode` false leaves the project's mode out: a run for a space given its own mode
+ * (`spaceRunFlags`) carries one `--mode`, never two.
  */
-export function sessionFlags(settings: Settings): string[] {
+export function sessionFlags(settings: Settings, withMode = true): string[] {
   const out: string[] = []
   if (settings.model && modelIssue(settings.model) === null) out.push('--model', settings.model)
   if ((EFFORTS as readonly string[]).includes(settings.effort)) out.push('--effort', settings.effort)
-  if ((MODES as readonly string[]).includes(settings.mode)) out.push('--mode', settings.mode)
+  if (withMode && (MODES as readonly string[]).includes(settings.mode)) out.push('--mode', settings.mode)
   return out
 }

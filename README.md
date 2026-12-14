@@ -74,7 +74,8 @@ The session's state also comes, without any configuration, from **OSC 7501**: th
 | Open in another process (lock files + `lsof`) | no lock; `ps` finds `agy --conversation <id>` processes, `lsof -d cwd` their folder | **partial** — a conversation opened with `-c` or `/resume` is not seen |
 | Cut off by a restart | the record's `working` mark, kept only for a session this module's process holds | **done**; transcript not read (`midTurn` finds nothing). The line goes when the person types here or the conversation goes to work more than 30 seconds after it |
 | Compact / Clear | `/compact` (documented); `/clear` (in the binary, *not measured*) | **done**, on a press, only at the prompt |
-| Settings | `--model`, `--effort low…max`, `--mode accept-edits|plan` (never `auto`, never `--dangerously-skip-permissions`, nothing about the sandbox) | **done** |
+| Settings | `--model`, `--effort low…max`, `--mode accept-edits|plan` (never `auto` for a session the person opens, never `--dangerously-skip-permissions`, nothing about the sandbox) | **done** |
+| Permission mode for runs that spaces start (`spaceRunMode`) | `--mode auto` ("`auto` mode enables the terminal sandbox automatically": workspace edits and sandboxed commands run without asking, a command that must leave the sandbox runs when the CLI judges it safe, an irreversible one still asks — [modes](https://antigravity.google/docs/cli/modes), [sandbox](https://antigravity.google/docs/sandbox)) or `--mode accept-edits` ("still asks before running terminal commands") | **done** — the person's choice (auto by default, or their own default), only for a conversation started through `agent.tasks`, at every start and resume, only when `agy --help` lists the mode; never `--dangerously-skip-permissions`. *Documented, not measured*: the docs say auto needs the sandbox, and that headless `--mode=auto` without one falls back to the default mode; what an interactive session does then is not said. The sandbox has no network by default, so a command that needs it leaves the sandbox and is judged. A permission question it still asks is seen (OSC `blocked:permission`) and said in the Inbox, as before |
 | Other folders sessions may work in | one more `--add-dir <folder>` each, from the project's setting; the CLI allows reads in its workspace and asks for files outside it (docs, Permissions) | **done** — the person's list, checked: existing folders only, never `/`, the home folder or a folder holding it, system folders, `~/.ssh` and the like, or the home, settings and data folder of any agent program there is a module for (Claude Code, Codex, Antigravity, Vibe, OpenCode), or a folder holding one. One saved before it was refused is left out when a session starts, and said. Applies when a session starts or restarts; the page offers the restart |
 | `personEnv` | the protocol's `personEnv`, minus the `ANTIGRAVITY_*` variables of an enclosing process | **done** |
 | `holds: ['live-sessions']`, `shows: ['agent-session']`, `agentSays` | manifest | **done** |
@@ -239,8 +240,9 @@ say it again, and `read_messages` keeps it as history.
 - It never sends a prompt of anybody's. Its one sentence goes, once, to a conversation a restart cut
   off, behind the person's setting; and `/compact` or `/clear` on a person's press; and the protocol's one line
   saying a message came, to a session idle at its prompt, behind the person's setting.
-- It never widens what the CLI may do: no `--dangerously-skip-permissions`, no `--mode auto`, no
-  sandbox setting. A session's workspace is its project's folder (its working directory), its own
+- It never widens what the CLI may do: no `--dangerously-skip-permissions`, no sandbox setting, and
+  no `--mode auto` except where the person chose it for runs Kehikot starts for a space ("Permission
+  mode for runs that spaces start"; never for a conversation they open). A session's workspace is its project's folder (its working directory), its own
   folder, and the folders the person listed in "Other folders sessions may work in" — nothing else,
   and no permission rule in its `--settings`.
 - It never writes `~/.gemini`. It never reads a hook's input beyond the conversation id — except
