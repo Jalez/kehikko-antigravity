@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { mintLaunchSecret } from 'kehikot-module-protocol/serve'
 
-import { hostPlace, mcpConfigJson, type SessionDoor } from '../doorConfig.ts'
+import { hostPlace, launchKey, mcpConfigJson, type SessionDoor } from '../doorConfig.ts'
 import { fill, launchKeyFile, LAUNCH_KEY_SLOT, skillTemplate } from '../skills.ts'
 
 /* Protocol 2.148.0: a host that keeps a launch secret answers a program's door only with it. An
@@ -63,5 +66,23 @@ describe('/kehikot-here reads the launch key from the host’s file', () => {
 
   test('the file is the host’s that started the module, by port', () => {
     expect(launchKeyFile({ KEHIKOT_HOST: 'http://127.0.0.1:4180', KEHIKOT_LAUNCH_DIR: '/scratch/launch' })).toBe('/scratch/launch/4180')
+  })
+})
+
+/* docs/launch-secret.md in the host: before the host requires the key it hands modules none, so the key the
+   sessions carry is read from the host's file (protocol 2.178.0, `launchKeyOf`) — and is in their doors the
+   day the host starts asking. */
+describe('the key before the host asks for it', () => {
+  test('the one this module was started with, else the host’s file for its port, else none', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'antigravity-launch-key-'))
+    const launch = join(dir, 'launch')
+    mkdirSync(launch, { mode: 0o700 })
+    const kept = mintLaunchSecret()
+    writeFileSync(join(launch, '4180'), `${kept}\n`, { mode: 0o600 })
+    const env = { KEHIKOT_HOST: 'http://127.0.0.1:4180', KEHIKOT_LAUNCH_DIR: launch }
+    expect(launchKey(env)).toBe(kept)
+    expect(launchKey({ ...env, KEHIKOT_LAUNCH_SECRET: SECRET })).toBe(SECRET)
+    expect(launchKey({ KEHIKOT_HOST: 'http://127.0.0.1:4181', KEHIKOT_LAUNCH_DIR: launch })).toBeNull()
+    expect(JSON.parse(mcpConfigJson(DOORS, launchKey(env)).json).mcpServers.notes.headers).toEqual({ Authorization: `Bearer ${kept}` })
   })
 })

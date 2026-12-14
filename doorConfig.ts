@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { NOTES_MESSAGES_MOST, agentMessageSchema, agentChangesSchema, hostChangesSchema, type HostChanges, type AgentMessage, LIMITS, everywhereSkillSchema, type EverywhereSkill, kehikkoSkillsSchema, type KehikkoSkill, oneLine, placedGuardsSchema, type PlacedGuard, type AbsentModule, type SessionModule, noticeBoardSchema, type NoticeBoard } from 'kehikot-module-protocol'
-import { askedHosts, launchHeaders, launchSecret, loopbackOrigin, doorUrl, stableDoors, startingHost } from 'kehikot-module-protocol/serve'
+import { askedHosts, launchHeaders, launchKeyOf, loopbackOrigin, doorUrl, stableDoors, startingHost } from 'kehikot-module-protocol/serve'
 
 import { ID } from './manifest.ts'
 import { PLACE_TOKEN } from './record.ts'
@@ -150,6 +150,13 @@ export interface HostPlace {
 }
 
 /**
+ * The launch key this module's sessions carry (docs/launch-secret.md in the host): the one Kehikot started it with, else the one the host it answers to keeps for its port (protocol 2.178.0, `launchKeyOf`). Null from a host that keeps none: then nothing changes.
+ */
+export function launchKey(env: Record<string, string | undefined> = process.env): string | null {
+  return launchKeyOf(askedHosts(env)[0], env)
+}
+
+/**
  * Ask the host for a session's doors and the modules on its kehikko (`POST /host/place`). Null
  * when no host answers or it refuses. Asked again with the same token, it is the kehikko as it is
  * now: what `context.ts` tells a running session changed.
@@ -163,7 +170,7 @@ export async function hostPlace(asked: DoorsAsked, options: { env?: Record<strin
       const response = await (options.fetch ?? fetch)(`${origin}/host/place`, {
         method: 'POST',
         /* A program's write to the host: it carries the launch key (protocol 2.148.0), none from an older host. */
-        headers: { 'content-type': 'application/json', ...launchHeaders(launchSecret(options.env ?? process.env)) },
+        headers: { 'content-type': 'application/json', ...launchHeaders(launchKey(options.env ?? process.env)) },
         body: JSON.stringify({ module: ID, token: asked.token, project: asked.projectPath, projectId: asked.projectId, kehikko: asked.kehikko, messages: asked.messages !== false, ...(asked.notices ? { notices: true } : {}) }),
         signal: control.signal,
       })
@@ -283,7 +290,7 @@ export function serverName(name: string): string {
  * variable expansion in them, so the header is written whole — into this same 0600 file in a 0700
  * folder, removed with the session. Without a secret (an older host) the doors are as they were.
  */
-export function mcpConfigJson(doors: readonly SessionDoor[], secret: string | null = launchSecret()): { json: string; names: string[] } {
+export function mcpConfigJson(doors: readonly SessionDoor[], secret: string | null = launchKey()): { json: string; names: string[] } {
   const servers: Record<string, { url: string; headers?: { Authorization: string } }> = {}
   const headers = secret ? { Authorization: launchHeaders(secret).authorization! } : null
   for (const door of doors) {
