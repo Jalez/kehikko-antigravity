@@ -1966,3 +1966,27 @@ describe('the tile, in a small box', () => {
     expect(container.querySelector('[data-tile]')).toBeNull()
   })
 })
+
+describe('the project’s other folders changed, in a footer the host draws', () => {
+  test('the footer says it and its Restart restarts for the folders; the page draws no row of its own', async () => {
+    const s = told({ [KEY()]: [row('a')] })
+    const footers: unknown[][] = []
+    s.hosted.drawsFooter = true
+    s.hosted.footer = (items) => void footers.push(items)
+    const restarted: [string, string | undefined][] = []
+    s.api.restart = async (session, why) => void restarted.push([session, why])
+    const { container } = render(<Sessions theme="dark" at={at()} api={s.api} hosted={s.hosted} />)
+    await flush()
+    act(() => view('whole@3:a').say({ session: 'a', exists: true }))
+    act(() => view('whole@3:a').say({ session: 'a', folders: 'changed' }))
+    expect(container.querySelector('[data-folders]')).toBeNull()
+    const items = footersSchema.parse(footers.at(-1))
+    expect(items.map((one) => one.id)).toContain('restart-folders')
+    let answer: unknown
+    await act(async () => {
+      answer = s.hosted.presses.current?.({ item: 'restart-folders', place: 'footer' })
+    })
+    expect(answer).toBe(true)
+    expect(restarted).toEqual([['a', 'folders']])
+  })
+})
