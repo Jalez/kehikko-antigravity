@@ -95,6 +95,9 @@ export const PREFERRED_PORT = 8120
  *   the step's record with `record.add` (stepRecord.ts): what the agent did, and what the person said where
  *   the module can read it, one summary line each. A host before 2.124.0 does not answer it; nothing is
  *   said and nothing fails.
+ * - **`uses: ['content:report']`** (protocol 2.179.0): `content.changed` with `topic: 'facts'` and a session's token,
+ *   when that session's place or facts move (`FactsPush`, the agent kit's `serve/facts-push`), so the host reads it
+ *   once instead of asking every session each minute. A host before 2.179.0 drops both and asks on its clock.
  * - **`uses: ['view:expand']`** (protocol 2.58.0): in a container too small for a terminal the page
  *   is a tile, and pressing it asks the host to show the container large over the canvas. A host
  *   that does not answer the method is not asked: the tile shows the conversation in place.
@@ -174,7 +177,7 @@ export const MANIFEST: Manifest = manifestSchema.parse({
   reveal: 'over',
   declares: {
     protocol: `>=${PROTOCOL} <${PROTOCOL + 1}`,
-    uses: ['events:emit', 'activity:report', 'agents:message', 'view:expand', 'state:keep', 'services:read', 'steps:record', 'spaces:read'],
+    uses: ['events:emit', 'activity:report', 'agents:message', 'view:expand', 'state:keep', 'services:read', 'steps:record', 'spaces:read', 'content:report'],
     /* skillPrefix (protocol 2.149.0): a person runs a skill here as `/name`, so an empty module says that command. */
     agentSessions: { loadsSkills: true, installsSkills: true, skillPrefix: '/' },
     storage: true,
