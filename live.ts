@@ -29,6 +29,7 @@ import { type SpaceStep } from './spaces.ts'
 import { PERSON_FRAME, cutOffs, cutOffWords, lastPrompt, midTurn, type CutOff } from './cutoff.ts'
 import { LABEL_CHARS, PROGRAM, TELLS, headOf, home, learnSession, learnedSession, learnTitle, oscEvents, recordFile, vouch, type Able, type Active, type ActiveStatus, type HookGroup, type Program, type Running, type State } from './program.ts'
 import { PLACE_TOKEN, recordedFolder, assign, attach, born, currentAt, listedAt,readsOnly, startedForSpace, byToken, follow, homeOf, isDetached, placeAt, markSession, markSessions, note, projectRoot, readPlaces, readRefusedFolders, readSettings, recordedIds, sighted, stayDetached, passToken, tokenFor, type KeptDecision, type NamedPlace, type PlaceEntry, type Places, type SessionEntry } from './record.ts'
+import { readKeptGuards, writeKeptGuards } from './restarted.ts'
 import { decisionReply, endReply, type AnswerWay, type Standing } from 'kehikot-agent-kit/serve/told'
 import { GUARD_MATCHER, GUARD_TIMEOUT, contextScriptIn, guardScriptIn, removeKit, sessionKit, sweepKits, writeHooks, writeSettings, writeUnguarded } from './skills.ts'
 import { WorkQueueLookup, askedProviders, keptAt, type FindProviders } from './workQueue.ts'
@@ -2423,30 +2424,51 @@ export class Runs {
   }
 
   private keepGuards(token: string, guards: PlacedGuard[]): void {
+    const before = this.guardsKept.get(token)
     this.guardsKept.delete(token)
     this.guardsKept.set(token, { at: Date.now(), guards })
     /* Bounded: the oldest tokens go first. */
     while (this.guardsKept.size > 256) this.guardsKept.delete(this.guardsKept.keys().next().value!)
+    /* On disk too, so a restart of this module while the host is away still knows them (restarted.ts). Written when they change. */
+    if (JSON.stringify(before?.guards ?? null) !== JSON.stringify(guards)) writeKeptGuards(this.keptGuardsFile(token), guards)
+  }
+
+  /** The guards kept for a token's session: this process's, else those a process before it kept on disk (old: the host is asked first). */
+  private keptGuards(token: string): { at: number; guards: PlacedGuard[] } | null {
+    return this.guardsKept.get(token) ?? (PLACE_TOKEN.test(token) ? readKeptGuards(this.keptGuardsFile(token)) : null)
+  }
+
+  /**
+   * Where a token's guards are kept on disk: in this user's folder for session folders, by token — not
+   * in the session's own folder, which goes with the session, while the token lives on in a resume.
+   */
+  keptGuardsFile(token: string): string {
+    return join(configDirOf(this.options.configBase), 'guards', `${token}.json`)
   }
 
   /**
    * A session's own tool hook (`POST /api/guard`, see `guard.sh` and `guard` in context.ts): before a
    * shell command, what becomes of it under the guards of the modules placed on its kehikko; before a
-   * subagent starts, its brief opened with what a subagent is told there. Null: run it as written.
+   * subagent starts, its brief opened with what a subagent is told there. Null: run it as written — and so on any error.
    */
   async guard(session: string, token: string | null, input: unknown, direct: boolean): Promise<ToolAnswer | null | 'unknown'> {
-    return guard(
-      { session, token, input, direct },
-      {
-        program: this.program,
-        startedOf: (one) => this.startedOf(one),
-        host: (asked) => (this.options.place ?? hostPlace)(asked),
-        kitOf: (one) => this.kitOf(one),
-        keptGuards: (one) => this.guardsKept.get(one) ?? null,
-        toldFile: (one) => this.toldFileOf(one),
-        keepGuards: (one, guards) => this.keepGuards(one, guards),
-      },
-    )
+    try {
+      return await guard(
+        { session, token, input, direct },
+        {
+          program: this.program,
+          startedOf: (one) => this.startedOf(one),
+          host: (asked) => (this.options.place ?? hostPlace)(asked),
+          kitOf: (one) => this.kitOf(one),
+          keptGuards: (one) => this.keptGuards(one),
+          toldFile: (one) => this.toldFileOf(one),
+          keepGuards: (one, guards) => this.keepGuards(one, guards),
+        },
+      )
+    } catch (error) {
+      this.log(`antigravity: a guard could not be decided, the call runs as written — ${error instanceof Error ? error.message : String(error)}`)
+      return null
+    }
   }
 
   /** Where what the conversation behind a token was last told is kept: beside its kit while it runs. */

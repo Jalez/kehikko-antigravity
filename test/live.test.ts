@@ -10,6 +10,7 @@ import { CLOSED, TYPING_QUIET_MS, Runs, activityRows, keptProjects, deliveryOf, 
 import { placeKey } from '../place.ts'
 import { HANDED_OFF, RESEARCH_LINE, SELF as CONTEXT_SELF, handedOff, type ToolAnswer, unguardedHook as UNGUARDED } from '../context.ts'
 import { WORK_QUEUE_FRESH_MS } from '../workQueue.ts'
+import { readKeptGuards } from '../restarted.ts'
 import { KEHIKKO_SKILLS_HEAD, NOTES_VERSION, UPDATED_HEAD, finishLine, mapLine, parentLine, spacesWorkLine, kehikkoSkillText, sessionNotes, type AbsentModule, type KehikkoSkill, type PlacedGuard, type ServiceProvider, type WorkQueue } from 'kehikot-module-protocol'
 import { freshToken } from '../doorConfig.ts'
 import { PROGRAM, TELLS, type Active, type Program, type Recorded } from '../program.ts'
@@ -2728,6 +2729,34 @@ describe('a session started here knows its place and its kehikko’s modules, an
     /* Kept now: while the host is away again, the kept guards are used (stale or not), never "unknown". */
     down = true
     expect(((await w.runs.guard(B, token, shell('bun test'), false)) as ToolAnswer | null)?.overwrite).toHaveProperty('CommandLine')
+  })
+
+  test('the guards a session was given outlive a restart of this module while Kehikot is away: kept on disk by token, never run unguarded', async () => {
+    const dir = project()
+    const h = host([NOTES], [], [], [GUARD_QUEUE])
+    const configBase = project()
+    const w = world({ fetch, configures: true, plugins: true, doors: h.doors, place: h.place, configBase })
+    const run = (await w.runs.open(ask(dir, null, KEYED), new Watcher())) as Run
+    const token = run.token!
+    expect(((await w.runs.guard(B, token, shell('bun test'), false)) as ToolAnswer | null)?.overwrite).toHaveProperty('CommandLine')
+    /* The module starts again while the host is away: what the process before it kept is used. */
+    const away = async () => {
+      throw new Error('ECONNREFUSED')
+    }
+    const again = world({ fetch, configures: true, plugins: true, doors: h.doors, place: away, configBase })
+    expect(((await again.runs.guard(B, token, shell('bun test'), false)) as ToolAnswer | null)?.overwrite).toHaveProperty('CommandLine')
+    /* Kept by token in this user's folder, not in the session's own, which goes with the session. */
+    expect(readKeptGuards(again.runs.keptGuardsFile(token))?.guards).toEqual([GUARD_QUEUE])
+  })
+
+  test('a guard that cannot be decided lets the call run as written and says why in the log, never an error out of the hook', async () => {
+    const dir = project()
+    const { w, token } = await started(host([NOTES], [], [], [GUARD_QUEUE]), dir)
+    ;(w.runs as unknown as { startedOf: () => never }).startedOf = () => {
+      throw new Error('the record could not be read')
+    }
+    expect(await w.runs.guard(B, token, shell('bun test'), false)).toBeNull()
+    expect(w.logged.some((line) => line.includes('a guard could not be decided') && line.includes('the record could not be read'))).toBe(true)
   })
 
 
