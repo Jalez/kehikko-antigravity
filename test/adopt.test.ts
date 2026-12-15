@@ -7,12 +7,13 @@ import { HOST_CALLER, SERVICE_CALLER_HEADER, SERVICE_PASS_HEADER, conversationsF
 import { vouchHost } from 'kehikot-module-protocol/serve'
 
 import { ROUTES, adoptDoor, bringConversation, findConversations, mentions, startTask, type AdoptNeeds } from '../adopt.ts'
-import { ADOPT, listing, type Listing } from '../doors.ts'
+import { ADOPT, answer, listing, type Listing } from '../doors.ts'
 import { Runs, headless, type Pty, type Viewer } from '../live.ts'
 import { MANIFEST } from '../manifest.ts'
 import { placeKey } from '../place.ts'
-import { PROGRAM, type Program } from '../program.ts'
-import { assign, homeOf, ignore, isDetached, ownOf, readPlaces, sighted } from '../record.ts'
+import { PROGRAM, type Program, type Recorded } from '../program.ts'
+import { assign, attach, homeOf, ignore, isDetached, ownOf, readPlaces, sighted } from '../record.ts'
+import { decide } from '../src/view/places.ts'
 import { taskSession } from '../src/view/task.tsx'
 import { writeConversation } from './transcripts.ts'
 
@@ -258,6 +259,7 @@ class FakePty implements Pty {
 /** Runs with a stand-in CLI: it says its conversation's id (`REAL`) once it has been started, unless `silent`; or at once, when it `has` it already. */
 function world(silent = false, has = false) {
   const ptys: FakePty[] = []
+  const kept: Recorded[] = []
   const program: Program = {
     ...PROGRAM,
     find: () => ({ file: '/fake/bin/agy', looked: ['/fake/bin'], usual: [] }),
@@ -265,14 +267,15 @@ function world(silent = false, has = false) {
     active: async () => ({ known: true, active: [] }),
     settled: async () => (has || (ptys.length && !silent) ? REAL : null),
     topOf: async () => (has || (ptys.length && !silent) ? { id: REAL } : null),
-    sessions: async () => [],
+    /* The conversations a test says the program keeps; none unless it does. */
+    sessions: async () => [...kept],
   }
   const runs = new Runs({ program, screen: headless, every: null, watchEvery: null, spawn: (_file, args, options) => {
     const pty = new FakePty(args, options.cwd)
     ptys.push(pty)
     return pty
   } })
-  return { runs, ptys }
+  return { runs, ptys, program, kept }
 }
 
 describe('start', () => {
@@ -451,5 +454,102 @@ describe('only the host is answered', () => {
     expect((await door(again, info(again)))?.status).toBe(403)
     const other = new Request('http://127.0.0.1:8120/api/state', { method: 'POST' })
     expect(await door(other, info(other))).toBeUndefined()
+  })
+})
+
+/* Jalez/kehikko-codex#121: a running conversation moved with `set_my_place` (the host's `bring`) was still listed,
+   and opened by itself, in the space it left, because a live run was listed at the place it was launched at. It is
+   on the place it was filed under, in the per-place list the page's chooser opens from and in the `sessions` door,
+   while its process keeps running. */
+describe('a running conversation moved to another space', () => {
+  const HELD = Symbol.for('kehikot.antigravity.runs')
+  const shared = globalThis as Record<symbol, unknown>
+  type World = ReturnType<typeof world>
+
+  /** What the `sessions` door lists at one place, asked with this world's runs. */
+  async function door(w: World, dir: string, place: typeof WRITING): Promise<string[]> {
+    const was = shared[HELD]
+    shared[HELD] = w.runs
+    try {
+      const reply = await answer('POST', '/mcp', new URLSearchParams(), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sessions', arguments: { projectPath: dir, place } } }, null)
+      const text = (reply?.body as { result?: { content?: { text: string }[] } }).result?.content?.[0]?.text ?? ''
+      const json = text.slice(text.indexOf('['))
+      return json.startsWith('[') ? (JSON.parse(json) as { id: string }[]).map((one) => one.id) : []
+    } finally {
+      shared[HELD] = was
+    }
+  }
+
+  /** The place as its page reads it: who is listed, which run it calls its own, and what opens by itself. */
+  async function at(w: World, dir: string, place: typeof WRITING) {
+    const said = (await listing(dir, placeKey(named(place)), w.runs, w.program)) as Listing
+    const opens = decide(said)
+    return {
+      listed: said.sessions.map((one) => one.id),
+      here: said.running.filter((one) => one.here).map((one) => one.id),
+      opens: opens.do === 'open' ? opens.session : opens.do,
+    }
+  }
+
+  async function started() {
+    const dir = project()
+    const w = world()
+    expect(await w.runs.task(dir, named(REVIEW), 'do it', 'Do it')).toEqual({ ok: true, session: REAL })
+    const run = w.runs.find(REAL)!
+    expect((await at(w, dir, REVIEW)).opens).toBe(REAL)
+    return { dir, w, run }
+  }
+
+  const move = (w: World, dir: string, from: typeof WRITING, to: typeof WRITING) =>
+    bringConversation({ project: dir, session: REAL, to, from }, needs({ runsIn: (_project, id) => Boolean(w.runs.find(id)), holding: (_project, session, place) => w.runs.holding(session, place) }))
+
+  test('the space it left, now empty, no longer lists or opens it; the one it went to does, and nothing restarted', async () => {
+    const { dir, w, run } = await started()
+    expect(move(w, dir, REVIEW, WRITING)).toMatchObject({ outcome: 'brought', resumed: true })
+
+    expect(await at(w, dir, REVIEW)).toEqual({ listed: [], here: [], opens: null })
+    expect(await at(w, dir, WRITING)).toEqual({ listed: [REAL], here: [REAL], opens: REAL })
+    expect(await door(w, dir, REVIEW)).toEqual([])
+    expect(await door(w, dir, WRITING)).toEqual([REAL])
+
+    /* The same run, still going, with the one terminal it had. */
+    expect(w.runs.find(REAL)).toBe(run)
+    expect(run.ended).toBe(false)
+    expect(w.ptys).toHaveLength(1)
+    w.runs.endAll()
+  })
+
+  test('there and back, and there again: it is listed only where it is each time', async () => {
+    const { dir, w, run } = await started()
+    move(w, dir, REVIEW, WRITING)
+    expect(move(w, dir, WRITING, REVIEW)).toMatchObject({ outcome: 'brought', resumed: true })
+    expect(await at(w, dir, REVIEW)).toEqual({ listed: [REAL], here: [REAL], opens: REAL })
+    expect(await at(w, dir, WRITING)).toEqual({ listed: [], here: [], opens: null })
+    expect(await door(w, dir, REVIEW)).toEqual([REAL])
+    expect(await door(w, dir, WRITING)).toEqual([])
+
+    move(w, dir, REVIEW, WRITING)
+    expect(await at(w, dir, REVIEW)).toEqual({ listed: [], here: [], opens: null })
+    expect(await at(w, dir, WRITING)).toEqual({ listed: [REAL], here: [REAL], opens: REAL })
+    expect(await door(w, dir, REVIEW)).toEqual([])
+    expect(await door(w, dir, WRITING)).toEqual([REAL])
+    expect(w.runs.find(REAL)).toBe(run)
+    expect(run.ended).toBe(false)
+    expect(w.ptys).toHaveLength(1)
+    w.runs.endAll()
+  })
+
+  test('another conversation of the space it left stays there, and is what opens there now', async () => {
+    const { dir, w } = await started()
+    writeConversation(C, [], '2026-11-01T10:00:00Z')
+    w.kept.push({ id: C, label: 'the other conversation of the review', lastActive: Date.parse('2026-11-01T10:00:00Z') } as Recorded)
+    attach(dir, named(REVIEW), C)
+
+    move(w, dir, REVIEW, WRITING)
+    expect(await at(w, dir, REVIEW)).toEqual({ listed: [C], here: [], opens: C })
+    expect(await at(w, dir, WRITING)).toEqual({ listed: [REAL], here: [REAL], opens: REAL })
+    expect(await door(w, dir, REVIEW)).toEqual([C])
+    expect(await door(w, dir, WRITING)).toEqual([REAL])
+    w.runs.endAll()
   })
 })
