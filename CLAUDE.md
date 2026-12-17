@@ -5,6 +5,14 @@ A Kehikot module: a terminal holding the Antigravity CLI (`agy`) session that be
 page and doors, with `program.ts` answering for `agy`. README.md says what it does, what the CLI can
 and cannot do, and what is documented but not measured.
 
+## Behaviour is tested end to end
+
+- What the module does is tested by end-to-end scenarios against the real module, and by the shared
+  conformance in `test/agent-conformance.test.ts`. There are no unit or integration tests: new behaviour
+  comes with its scenario.
+- `test/` holds only the conformance and its stand-in (`test/stand-in/agy`), the shared preload
+  (`test/setup.ts`), and checks of the checkout: rows, the agent kit's pin.
+
 ## The rules
 
 - **Nothing in `~/.gemini` is written.** Everything a session is given is in its own folder
@@ -28,7 +36,7 @@ and cannot do, and what is documented but not measured.
 - **Project data** lives only in `<project>/.kehikot/antigravity/` (`record.ts`).
 - **Tests never reach the real machine or the real CLI**: `test/setup.ts` points HOME, the registry
   and PATH at scratch; `test/stand-in/agy` imitates the CLI as documented.
-- **Never a browser on this Mac**; DOM tests use happy-dom.
+- **Never a browser on this Mac.**
 
 ## Releasing
 
