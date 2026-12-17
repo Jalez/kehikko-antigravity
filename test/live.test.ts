@@ -3876,8 +3876,10 @@ describe('Compact and Clear: only at the prompt, only on a press', () => {
     w.later(2_000)
     w.runs.type(run, 'half a th')
     expect(w.runs.readiness(run)).toBe('Something is typed at Antigravity’s prompt and not sent. Send it or clear it first.')
+    expect(w.runs.restartEnds()).toEqual({ sessions: 1, busy: 1 })
     w.runs.type(run, '\x7f'.repeat(9))
     expect(w.runs.readiness(run)).toBeNull()
+    expect(w.runs.restartEnds()).toEqual({ sessions: 1, busy: 0 })
     /* The emulator answering the program, and the pointer, are not typing. */
     w.runs.type(run, '\x1b[I\x1b[<35;10;5M')
     expect(w.runs.readiness(run)).toBeNull()
