@@ -1,3 +1,4 @@
+import { checkPosting, type Posting, type PostingAsked } from 'kehikot-agent-kit/serve/posting'
 import { spaceOf } from 'kehikot-agent-kit/page/place'
 import { subSpacesNote } from 'kehikot-agent-kit/serve/sub-spaces'
 import type { SpaceNode } from 'kehikot-module-protocol'
@@ -11,6 +12,7 @@ import { NOTICE_LIMITS, type BoardTold, doorCarriesPlace, guardSays, toolReading
 import type { DoorsAsked, HostPlace } from './doorConfig.ts'
 import { ID } from './manifest.ts'
 import { placeKey } from './place.ts'
+import { folderOf, postingPort } from './posting.ts'
 import type { Program } from './program.ts'
 import { kitSkills, skillsText } from './skills.ts'
 import { PLACE_TOKEN, born, byToken, homeOf, isPlaceless, placeAt, projectRoot, readPlaces, readSettings, type NamedPlace, type Places } from './record.ts'
@@ -518,11 +520,16 @@ export function unguardedHook(queue: WorkQueue | null): string {
   return JSON.stringify({ decision: 'allow', reason: unguardedSaid(queue, 'this call') })
 }
 
+/** A command that may post was checked and runs as written. The session's hook lets such a command run on nothing less: not on an empty answer, not on none. */
+export const CLEAR = { decision: 'allow' } as const
+
 export interface GuardNeeds extends Pick<ContextNeeds, 'program' | 'startedOf' | 'host' | 'kitOf'>, Partial<Pick<ContextNeeds, 'toldFile'>> {
   /** The guards kept for a token's session, and when; null when none are kept. */
   keptGuards(token: string): { at: number; guards: PlacedGuard[] } | null
   keepGuards(token: string, guards: PlacedGuard[]): void
   now?(): number
+  /** Whether a command posts a text that names another project of the person's (the kit's `checkPosting`). */
+  posting?(command: string, cwd: string | null, vars: PostingAsked['vars']): Promise<Posting>
 }
 
 /**
@@ -539,13 +546,25 @@ export interface GuardNeeds extends Pick<ContextNeeds, 'program' | 'startedOf' |
  * Any doubt — no place, a token this module did not give out — is null: the call runs as written.
  * A shell command of a session with a place whose host does not answer and whose guards were never
  * kept is `UNKNOWN`: Kehikot is restarting, and guard.sh asks again.
+ *
+ * First, and whatever the guards and `direct` say: a command that posts (`gh`, `git push`) is held to the kit's
+ * `checkPosting`. Refused when its text names another project of the person's or cannot be read; unknown while the
+ * host does not answer.
  */
-export async function guard(asked: { session: string; token: string | null; input: unknown; direct?: boolean }, needs: GuardNeeds): Promise<ToolAnswer | null | typeof UNKNOWN> {
+export async function guard(asked: { session: string; token: string | null; input: unknown; direct?: boolean; posting?: PostingAsked }, needs: GuardNeeds): Promise<ToolAnswer | typeof CLEAR | null | typeof UNKNOWN> {
   const { session, token } = asked
   if (!needs.program.isId(session) || !token || !PLACE_TOKEN.test(token)) return null
   const tool = toolCallOf(asked.input)?.name
   if (tool === SUBAGENT_TOOL) return subagentBrief(session, token, asked.input, needs)
   if (!toolReading(CLI, tool)) return null
+  const reading = toolReading(CLI, tool)
+  const args = toolCallOf(asked.input)?.args ?? {}
+  const command = reading?.kind === 'shell' ? args[reading.command] : undefined
+  if (typeof command === 'string') {
+    const posting = await (needs.posting ?? ((text, folder, vars) => checkPosting(text, folder, postingPort(vars))))(command, folderOf(args, workspaceOf(asked.input)), asked.posting?.vars)
+    if (posting.action === 'refuse') return { decision: 'deny', reason: posting.why }
+    if (posting.action === 'unknown') return UNKNOWN
+  }
   const now = needs.now?.() ?? Date.now()
   const kept = needs.keptGuards(token)
   let guards = kept && now - kept.at < GUARDS_FRESH_MS ? kept.guards : null
@@ -557,7 +576,7 @@ export async function guard(asked: { session: string; token: string | null; inpu
     guards = answer ? (answer.guards ?? []) : (kept?.guards ?? [])
     needs.keepGuards(token, guards)
   }
-  return guardAnswer(asked.input, guards, Boolean(asked.direct), token)
+  return guardAnswer(asked.input, guards, Boolean(asked.direct), token) ?? (asked.posting?.sure && typeof command === 'string' ? CLEAR : null)
 }
 
 /** What `guard` answers when the session's guards cannot be known now: `/api/guard` says 503, and the hook asks again while Kehikot restarts. */
