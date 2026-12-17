@@ -36,7 +36,12 @@
 #   - Every outcome is exit 0, and anything that is not this module's answer is
 #     `{"decision":"allow"}` ("proceed, deferring to the next hook or default policy") — the call
 #     then runs as written.
-#   - `KEHIKOT_DIRECT` set in the session's own environment is said (`direct=1`): it passes every guard.
+#   - A command that may POST (`gh` writing a pull request, issue, release, comment or review, a `gh api` write,
+#     `git push`) is the other way round: the module checks its text for the names of the person's other projects,
+#     and it runs only on an answer that says so (`{"decision":…}`, given after that check).
+#     On anything else (nobody there, no key, an error, an answer with nothing in it, input too long) it is refused.
+#     It always waits for Kehikot, away or not, and `posts=1` tells the module.
+#   - `KEHIKOT_DIRECT` set in the session's own environment is said (`direct=1`): it passes every guard, but not that check.
 
 event=${1-}
 nothing() {
@@ -45,12 +50,30 @@ nothing() {
 }
 [ "$event" = PreToolUse ] || nothing
 
+raw=$(/usr/bin/head -c 4194304 2>/dev/null)
+input=$raw
+[ ${#raw} -le 65536 ] || input=$(printf '%s' "$raw" | /usr/bin/head -c 262144)
+
+# Whether this is a shell command that may post: wide, since the module looks closer. Not by the person's last prompt, which the input carries too.
+posts=0
+if printf '%s' "$raw" | LC_ALL=C /usr/bin/tr '\n' ' ' | LC_ALL=C /usr/bin/sed -E -e 's/"lastUserInput"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"//' -e 's/\\[nrt]/ /g' | LC_ALL=C /usr/bin/grep -E '(^|[{,])[[:space:]]*"name"[[:space:]]*:[[:space:]]*"run_command"' |
+  LC_ALL=C /usr/bin/grep -qE '(^|[^[:alnum:]_])(gh[^[:alnum:]_](.*[^[:alnum:]_])?((pr|issue|release)[^[:alnum:]_](.*[^[:alnum:]_])?(create|new|edit|comment|review|close|merge|reopen)[^[:alnum:]_]|api[^[:alnum:]_].*(-(X|f|F|-method|-field|-raw-field|-input)|mutation[^[:alnum:]_]))|git[^[:alnum:]_](.*[^[:alnum:]_])?push[^[:alnum:]_])'; then posts=1; fi
+
+# Run as written — but a command that may post is refused, with the words of the kit's UNCHECKED_SAID.
+leave() {
+  if [ "$posts" = 1 ]; then
+    printf '%s\n' '{"decision":"deny","reason":"Kehikot did not answer, so this was not posted: it could not be checked for the names of the person'\''s other projects. Kehikot may be restarting; try again in a minute. Everything that posts nothing still runs."}'
+    exit 0
+  fi
+  nothing
+}
+
 here=$(/usr/bin/dirname "$0")/kehikot
 token=$(/bin/cat "$here/token" 2>/dev/null)
 origin=$(/bin/cat "$here/origin" 2>/dev/null)
 stable=$(/bin/cat "$here/stable" 2>/dev/null)
-case $token in '' | *[!A-Za-z0-9_-]*) nothing ;; esac
-[ ${#token} -le 64 ] || nothing
+case $token in '' | *[!A-Za-z0-9_-]*) leave ;; esac
+[ ${#token} -le 64 ] || leave
 # Kehikot's launch key (protocol 2.148.0), which the module's doors ask of every write: in this session's
 # environment when Kehikot started it, checked for its spelling, and sent on curl's config pipe, never argv.
 launch=${KEHIKOT_LAUNCH_SECRET-}
@@ -60,11 +83,10 @@ launched=
 
 curl=/usr/bin/curl
 sed=/usr/bin/sed
-[ -x "$curl" ] && [ -x "$sed" ] || nothing
+[ -x "$curl" ] && [ -x "$sed" ] || leave
 
-input=$(/usr/bin/head -c 262144 2>/dev/null)
 session=$(printf '%s' "$input" | /usr/bin/tr -d '\n\r' | "$sed" -n 's/.*"conversationId" *: *"\([0-9a-f-]\{36\}\)".*/\1/p')
-case $session in '' | *[!0-9a-f-]*) nothing ;; esac
+case $session in '' | *[!0-9a-f-]*) leave ;; esac
 
 direct=0
 case ${KEHIKOT_DIRECT-} in '' | 0) ;; *) direct=1 ;; esac
@@ -73,17 +95,28 @@ case ${KEHIKOT_DIRECT-} in '' | 0) ;; *) direct=1 ;; esac
 wait=${KEHIKOT_GUARD_WAIT-20}
 case $wait in '' | *[!0-9]*) wait=20 ;; esac
 fresh=$(/usr/bin/find "$here/away" -mmin -5 2>/dev/null)
-[ -n "$fresh" ] && wait=0
+[ -n "$fresh" ] && [ "$posts" = 0 ] && wait=0
+
+# Where this session's commands keep their files, said so that a text in one can be read: a plain path only.
+asked="session=$session&direct=$direct"
+if [ "$posts" = 1 ]; then
+  asked="$asked&posts=1"
+  case ${TMPDIR-} in *[!A-Za-z0-9/._-]* | '') ;; *) asked="$asked&tmpdir=$TMPDIR" ;; esac
+fi
 
 # One ask: the answer's body in $said, its HTTP status in $code (000: nothing answered); 1 for an address that is not loopback.
 ask() {
   code=000
   said=
   case $1 in http://127.0.0.1:[0-9]*) ;; *) return 1 ;; esac
+  # A post's text takes longer to check: what is left of the wait.
+  most=3
+  [ "$posts" = 0 ] || most=$((wait - $(/bin/date +%s) + start))
+  [ "$most" -gt 0 ] || most=1
   out=$(printf '%s' "$input" |
-    "$curl" -q --config /dev/fd/3 --silent --max-time 3 --connect-timeout 1 --noproxy '*' \
+    "$curl" -q --config /dev/fd/3 --silent --max-time $most --connect-timeout 1 --noproxy '*' \
       --header 'content-type: application/json' --data-binary @- --write-out '\n%{http_code}' \
-      "$1/api/guard?session=$session&direct=$direct" 2>/dev/null 3<<EOF
+      "$1/api/guard?$asked" 2>/dev/null 3<<EOF
 header = "x-module-ticket: $token"
 $launched
 EOF
@@ -113,18 +146,18 @@ while :; do
     case $code in
       200)
         [ ! -e "$here/away" ] || /bin/rm -f "$here/away"
-        case $said in '{"decision":'*) printf '%s\n' "$said" ;; *) nothing ;; esac
+        case $said in '{"decision":'*) printf '%s\n' "$said" ;; *) leave ;; esac
         exit 0
         ;;
       204)
         [ ! -e "$here/away" ] || /bin/rm -f "$here/away"
-        nothing
+        leave
         ;;
       000 | 502 | 503 | 504) away=1 ;;
     esac
   done
   # Everyone asked answered, none with a guard's answer: the call runs as written.
-  [ "$away" = 1 ] || nothing
+  [ "$away" = 1 ] || leave
   [ $(($(/bin/date +%s) - start)) -lt "$wait" ] || break
   /bin/sleep 1
 done
@@ -132,6 +165,7 @@ done
 # Marked when there is no mark or it is five minutes old, never rewritten while it stands: a work
 # machine's antivirus scans every file written, and this runs before every guarded call.
 [ -n "$fresh" ] || : >"$here/away" 2>/dev/null
+[ "$posts" = 0 ] || leave
 # What the agent is told: this module's line beside the token (`kehikot/unguarded`, written from the work queue Kehikot
 # names, so it is that queue's own words), else only that the call ran unguarded.
 said=$(/usr/bin/head -c 8192 "$here/unguarded" 2>/dev/null)
