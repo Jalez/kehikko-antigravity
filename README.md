@@ -217,7 +217,9 @@ indented. A typed message is counted delivered: the notes and `read_messages({ u
 say it again, and `read_messages` keeps it as history.
 
 - **At its prompt**: typed a couple of seconds after the session settled.
-- **Working**: typed at once — Antigravity queues a line typed during a turn as its next prompt (its default "Queued Messages" setting).
+- **Working**: never typed into. It is told during the turn (`PreInvocation`); what it was not told by the end of
+  the turn is typed in one prompt. Antigravity would run each line typed during a turn as a turn of its own,
+  long after the session read what it says (Jalez/kehikko#1066).
 - **Waiting for an answer on screen, or with something typed and unsent**: never typed into; it waits.
 - **Put away, or not open since a restart**: a conversation of this module's with a place, used in
   the last day (asking you something, however long ago: then by your own answer to it and nothing

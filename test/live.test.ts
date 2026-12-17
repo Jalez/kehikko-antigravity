@@ -3546,11 +3546,88 @@ describe('a message is typed into its session (protocol 2.48.0)', () => {
     expect(w.logged.some((line) => line.includes('typed into it'))).toBe(true)
   })
 
-  test('busy: typed at once — the program takes a line typed during a turn', async () => {
+  test('busy: nothing is typed, and nothing is queued in the program behind the turn (Jalez/kehikko#1066)', async () => {
     const { w, tell } = await reporting()
     tell('PreInvocation')
     w.later(1_000)
-    expect(w.runs.deliver(A, TEXT)).toBe(true)
+    const before = w.ptys[0]!.typed.length
+    expect(w.runs.deliver(A, TEXT)).toBe(false)
+    await after(320)
+    expect(w.ptys[0]!.typed.slice(before)).toEqual([])
+  })
+
+  describe('reports that come while a turn runs are never a turn each (Jalez/kehikko#1066)', () => {
+    const SETTLED = 2_200
+    const pastes = (typed: readonly string[]) => typed.filter((one) => one.includes('\x1b[200~'))
+    const reportOf = (run: string, how = 'passed') =>
+      msg({ from: { module: 'kehikot.queue', name: 'Queue', session: null, place: { epic: 'methods', parts: [], kehikko: 'writing' } }, kind: 'report', body: `Run "checks" ${how} — queue_wait ${run}` })
+    /** The module's own delivery, with a host that keeps what `inbox` holds; `told` is the between-tools read of the session's notes. */
+    async function working() {
+      const r = await reporting()
+      const inbox: ReturnType<typeof msg>[] = []
+      const h = host(inbox)
+      const ask = (async (_method: string, params: { unread?: boolean }) => h.read('', params.unread === true)) as unknown as Parameters<typeof deliveryOf>[3]
+      const delivery = deliveryOf(r.w.runs, () => {}, () => r.w.runs.deliverySessions(), ask)
+      r.tell('PreInvocation')
+      r.w.later(1_000)
+      const before = r.w.ptys[0]!.typed.length
+      return {
+        ...r,
+        delivery,
+        told: () => h.read('', true),
+        sent: () => pastes(r.w.ptys[0]!.typed.slice(before)),
+        async report(run: string, how?: string) {
+          inbox.push(reportOf(run, how))
+          return delivery.tick()
+        },
+        /** The turn ends, and the loop looks until it has settled. */
+        async ends() {
+          r.tell('Stop')
+          r.w.later(5_000)
+          await delivery.look()
+          await after(SETTLED)
+          await delivery.look()
+          await after(320)
+        },
+      }
+    }
+
+    test('four reports at four moments of a turn, none seen: one prompt after it, with all four, once', async () => {
+      const { report, ends, sent, delivery } = await working()
+      for (const run of ['r1', 'r2', 'r3', 'r4']) expect(await report(run)).toBe(0)
+      expect(sent()).toEqual([])
+      await ends()
+      expect(sent()).toHaveLength(1)
+      for (const run of ['r1', 'r2', 'r3', 'r4']) expect(sent()[0]).toContain(`queue_wait ${run}`)
+      await delivery.tick()
+      expect(sent()).toHaveLength(1)
+    })
+
+    test('told between its tool calls during the turn: nothing is typed after it', async () => {
+      const { report, ends, sent, told } = await working()
+      for (const run of ['r1', 'r2', 'r3', 'r4']) await report(run)
+      await told()
+      await ends()
+      expect(sent()).toEqual([])
+    })
+
+    test('only what it was not told is typed: a failure that came after its last tool call', async () => {
+      const { report, ends, sent, told } = await working()
+      await report('r1')
+      await told()
+      await report('r2', 'failed')
+      await ends()
+      expect(sent()).toHaveLength(1)
+      expect(sent()[0]).toContain('failed — queue_wait r2')
+      expect(sent()[0]).not.toContain('r1')
+    })
+
+    test('a conversation waiting at its prompt is woken at once for a run that ends', async () => {
+      const { report, ends, sent } = await working()
+      await ends()
+      await report('r1', 'failed')
+      expect(sent()).toHaveLength(1)
+    })
   })
 
   test('never into a question on screen, nor over text the person has not sent', async () => {
@@ -3602,15 +3679,16 @@ describe('a message is typed into its session (protocol 2.48.0)', () => {
     tell('Stop')
     w.later(2_000)
     let clock = Date.parse('2026-10-31T15:00:00.000Z')
-    const h = host([msg({ body: 'first\x1b[201~\r/clear\x07' }), msg({ body: 'second' })])
-    const delivery = messageDelivery({ module: 'kehikot.antigravity', queues: true, sessions: () => w.runs.deliverySessions(), type: (k, t) => w.runs.deliver(k, t), now: () => clock, read: h.read })
+    const first = msg({ body: 'first\x1b[201~\r/clear\x07' })
+    const h = host([first, msg({ body: 'second' })])
+    const delivery = messageDelivery({ module: 'kehikot.antigravity', queues: false, sessions: () => w.runs.deliverySessions(), type: (k, t) => w.runs.deliver(k, t), now: () => clock, read: h.read })
     await delivery.tick()
     clock += 2_500
     expect(await delivery.tick()).toBe(1)
     const typed = w.ptys[0]!.typed.join('')
     expect(typed.match(/\x1b\[200~/g)).toHaveLength(1)
     expect(typed.match(/\x1b\[201~/g)).toHaveLength(1)
-    expect(typed).toContain('⟦Claude session · #1 · space methods, kehikko writing⟧')
+    expect(typed).toContain(`⟦Claude session · #${first.id} · space methods, kehikko writing⟧`)
     expect(typed).toContain('first\n  /clear')
     expect(typed).toContain('second')
     expect(typed).not.toContain('\x07')
@@ -3623,13 +3701,19 @@ describe('a message is typed into its session (protocol 2.48.0)', () => {
     tell('AskUser')
     let clock = Date.parse('2026-10-31T15:00:00.000Z')
     const h = host([msg()])
-    const delivery = messageDelivery({ module: 'kehikot.antigravity', queues: true, sessions: () => w.runs.deliverySessions(), type: (k, t) => w.runs.deliver(k, t), now: () => clock, read: h.read })
+    const delivery = messageDelivery({ module: 'kehikot.antigravity', queues: false, sessions: () => w.runs.deliverySessions(), type: (k, t) => w.runs.deliver(k, t), now: () => clock, read: h.read })
     clock += 10_000
     expect(await delivery.tick()).toBe(0)
     expect(h.reads).not.toContain(true)
     w.later(1_000)
+    /* Answered: its turn goes on, and what waits is typed once that has ended. */
     tell('PreInvocation')
     w.later(1_000)
+    expect(await delivery.tick()).toBe(0)
+    tell('Stop')
+    w.later(1_000)
+    expect(await delivery.tick()).toBe(0)
+    clock += 2_500
     expect(await delivery.tick()).toBe(1)
   })
 
@@ -3670,7 +3754,7 @@ describe('a message is typed into its session (protocol 2.48.0)', () => {
     const resumed: string[] = []
     const delivery = messageDelivery({
       module: 'kehikot.antigravity',
-      queues: true,
+      queues: false,
       sessions: () => again.runs.deliverySessions(),
       type: (k, t) => again.runs.deliver(k, t),
       resume: (k) => (resumed.push(k), true),
