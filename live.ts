@@ -1663,16 +1663,16 @@ export class Runs {
   /**
    * Type messages (`typedMessages`: Kehikot's frame around each sender's words) into a session's
    * prompt as one bracketed paste and send it, through the pty the person's keys go to, exactly as
-   * Compact and Clear are typed. At its prompt, or while it works — Antigravity takes a line typed
-   * during a turn. Never into a question on screen or text the person has not sent. False when it
-   * cannot be now.
+   * Compact and Clear are typed. Only at its prompt. Never while it works: Antigravity would
+   * keep each line and run every one as a turn of its own after the turn, when the session had long read
+   * what it says (Jalez/kehikko#1066). A working session hears its messages during the turn (`PreInvocation`),
+   * and what it was not told is typed together once it is back at its prompt. Never into a question on
+   * screen or text the person has not sent. False when it cannot be now, and the loop tries again later.
    */
   deliver(key: string, text: string): boolean {
     const run = this.runOf(key)
     if (!run || run.rested) return false
-    const state = this.deliveryState(run)
-    if (state !== 'idle' && state !== 'busy') return false
-    if (!text.trim()) return false
+    if (this.deliveryState(run) !== 'idle' || !text.trim()) return false
     const now = this.now()
     run.prompt = { chars: 0, sentAt: now + ENTER_AFTER }
     run.stirredAt = now
@@ -1680,7 +1680,7 @@ export class Runs {
     this.typeAtPrompt(run, pasted(text))
     /* A reply the person sent from the Inbox answers it; a module's or another session's note does not. */
     if (text.includes(PERSON_FRAME)) this.answered(run)
-    this.log(`antigravity: a message came for ${run.settled ?? run.id}, ${state === 'idle' ? 'idle at its prompt' : 'working'}; typed into it`)
+    this.log(`antigravity: a message came for ${run.settled ?? run.id}, idle at its prompt; typed into it`)
     return true
   }
 
@@ -3313,7 +3313,7 @@ export function keptProjects(runs: Pick<Runs, 'know'>, options: Partial<Omit<Kno
 
 /**
  * This module's message delivery loop (protocol `messageDelivery`): what it types into a session, and
- * whether its program takes a line typed during a turn. The protocol's loop does not poll the host (2.103.0):
+ * that a working session is not typed into (`queues: false`, Jalez/kehikko#1066). The protocol's loop does not poll the host (2.103.0):
  * it asks when the host knocks (`agent.delivery`), when a session is first listed, and every few minutes as a
  * safety. `sessions` is the runs' own list; the conformance test hands it one session to watch the loop idle.
  */
@@ -3327,7 +3327,7 @@ export function deliveryOf(runs: Runs, log: (line: string) => void = () => {}, s
     const messages = wakeMessages(data).filter((one) => answersQuestion(one, once))
     return { ...data, messages, unread: messages.length }
   }
-  return messageDelivery({ module: 'kehikot.antigravity', queues: true, sessions, filter, asker: ask, type: (key, text) => runs.deliver(key, text), resume: (key, text) => runs.resumeFor(key, text), log })
+  return messageDelivery({ module: 'kehikot.antigravity', queues: false, sessions, filter, asker: ask, type: (key, text) => runs.deliver(key, text), resume: (key, text) => runs.resumeFor(key, text), log })
 }
 
 export function theRuns(log: (line: string) => void = () => {}): Runs {
@@ -3348,7 +3348,7 @@ export function theRuns(log: (line: string) => void = () => {}): Runs {
   })
   held[HELD] = runs
   /* A message to a session idle at its prompt wakes it (protocol 2.43.0): the protocol's rule, typed through `wake`. */
-  /* Antigravity takes a line typed during a turn (protocol 2.48.0, docs/agent-messages.md): a working session is typed into at once. */
+  /* A working session is never typed into (Jalez/kehikko#1066): it hears its messages during the turn, and what is left is typed in one prompt once it is back at its own. */
   const delivery = deliveryOf(runs, log)
   /* The host's knock (`agent.delivery`, protocol 2.96.0) runs a look at once instead of waiting for the next one. */
   runs.delivery = delivery
