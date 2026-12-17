@@ -2665,6 +2665,37 @@ describe('a session started here knows its place and its kehikko’s modules, an
   const shell = (command: string, session = B) => ({ conversationId: session, workspacePaths: ['/p'], transcriptPath: '/x', modelName: 'auto', lastUserInput: 'go', stepIdx: 3, toolCall: { name: 'run_command', args: { CommandLine: command, Cwd: '/p', WaitMsBeforeAsync: 5000 } } })
   const subagents = (...prompts: string[]) => ({ conversationId: B, stepIdx: 4, toolCall: { name: 'invoke_subagent', args: { Subagents: prompts.map((Prompt, i) => ({ Prompt, Role: `r${i}`, TypeName: 'general', Workspace: 'inherit' })) } } })
 
+  /* Protocol 2.192.0, `sessions.tools` (toolCalls.ts). */
+  test('each tool call is told to the host from the hooks it has: before a guarded one, after any, and over when refused or when the turn ends', async () => {
+    const dir = project()
+    const { w, run, token } = await started(host([NOTES], [], [], [GUARD_DEV]), dir)
+    run.secret = 'cafe'
+    const noted: string[] = []
+    ;(w.runs as unknown as { options: RunsOptions }).options.tools = { note: (one, phase) => void noted.push(`${phase}${one === token ? '' : ' of another'}`), ended: () => {}, stop: () => void noted.push('stopped') }
+    const next = () => noted.splice(0)
+    await w.runs.guard(B, token, shell('git status'), false)
+    expect(next()).toEqual(['pre'])
+    w.runs.heard(run.id, run.secret, 'PostToolUse')
+    expect(next()).toEqual(['post'])
+    /* Refused: it never ran. */
+    expect(await w.runs.guard(B, token, shell('vite'), false)).not.toBeNull()
+    expect(next()).toEqual(['post'])
+    /* A turn that ends with a call nobody said the end of closes it; one with none open says nothing. */
+    await w.runs.guard(B, token, shell('git status'), false)
+    w.runs.heard(run.id, run.secret, 'Stop')
+    w.runs.heard(run.id, run.secret, 'Stop')
+    expect(next()).toEqual(['pre', 'post'])
+    /* A token this module never gave out is nobody's call, and a record that cannot be read is not the hook's trouble. */
+    await w.runs.guard(B, 'not-a-token', shell('git status'), false)
+    ;(w.runs as unknown as { startedOf: () => never }).startedOf = () => {
+      throw new Error('the record could not be read')
+    }
+    await w.runs.guard(B, token, shell('git status'), false)
+    expect(next()).toEqual([])
+    w.runs.endAll()
+    expect(next()).toEqual(['stopped'])
+  })
+
   test('a shell command is rewritten to the guard’s command: only CommandLine is overwritten, allowed, and the agent is told why (protocol 2.61.0)', async () => {
     const dir = project()
     const { w, token } = await started(host([NOTES], [], [], [GUARD_QUEUE]), dir)
