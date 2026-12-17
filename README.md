@@ -268,9 +268,10 @@ say it again, and `read_messages` keeps it as history.
 ## Checks
 
 ```bash
-bun test
+bun test            # the shared agent conformance against the real door, and the checks of the checkout
 bun run typecheck
 bun run build
 ```
 
-The tests give themselves a machine of their own (`test/setup.ts`): a scratch home, registry and PATH.
+There are no unit or integration tests. The run gives itself a machine of its own (`test/setup.ts`): a
+scratch home, registry and PATH.
