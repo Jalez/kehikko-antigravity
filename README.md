@@ -128,6 +128,14 @@ live in the OS keyring; none were read.
   page's own bar, where the click is), and "Disconnected …" with **Dismiss**. The header keeps only
   what sets the module up or starts something: the conversation chooser (with New conversation and
   Disconnect this conversation in it), Make own, What this conversation was told, and the settings toggles.
+- **One conversation per space.** A space opens its **own** conversation, and never another (the agent kit's
+  `page/open-step`): not the one last open there, and never a run Root started in it. Runs are listed at their space
+  while they work and leave it by themselves once they end done and idle; their records are kept (`record/runs`). When
+  a space holds other conversations that will not leave by themselves, the module says so in the Inbox — each by title,
+  what it is doing and when it was last active — and a strip above the conversation lists them with a **Delete** beside
+  each. Delete asks once and names what is lost; it is refused while that conversation is working or waiting for you,
+  and for the space's own. Nothing documented of `agy` deletes or archives one conversation by id, so Delete takes it
+  off the space and leaves its folder under `~/.gemini/antigravity-cli/brain/<id>/` on disk, and says where.
 - **`sessions`** and **`tell_finished`** on its MCP door (`kehikko-antigravity`).
 
 ## What does not work yet

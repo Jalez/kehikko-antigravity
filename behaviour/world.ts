@@ -1,0 +1,226 @@
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, dirname, join } from 'node:path'
+
+import type { PlacesWorld } from 'kehikot-agent-kit/behaviour/places-steps'
+
+import { answer, type Listing } from '../doors.ts'
+import { here, type HereNeeds } from '../here.ts'
+import { Runs, TICKET, headless, recordRows } from '../live.ts'
+import { placeKey } from '../place.ts'
+import { PROGRAM, learnTitle, recordFile, transcriptOf, type Active, type Program } from '../program.ts'
+import { born, markSession, readPlaces } from '../record.ts'
+import { decide } from '../src/view/places.ts'
+
+/**
+ * The world of one scenario of `one-conversation.feature`: the real module — its doors (`answer`), its record, its
+ * `/kehikot-here` (`here`), its listing and what its page decides to open — with the stand-in `agy`
+ * (`test/stand-in/agy`) on PATH and a temporary project. A conversation's record in Antigravity's own folder is
+ * written where the program writes it (`brain/<id>/.system_generated/logs/transcript.jsonl`), as it does once a conversation is
+ * spoken to. Conversations are named by title in the sentences; this keeps which id each title is.
+ *
+ * What starts a run is what `startTask` writes once Root's start reached the host door (`born` with the task), and a
+ * turn's end is what the module's hooks write (`markSession`: the state and the working mark).
+ */
+
+const KEHIKKO = { key: 'k1a2b3c4' }
+
+export class AntigravityWorld implements PlacesWorld {
+  readonly program = 'Antigravity'
+  answer: { outcome: string; words: string } | null = null
+  opened?: string
+  private readonly made: string[] = []
+  private readonly ids = new Map<string, string>()
+  private readonly undo: (() => void)[] = []
+  private n = 0
+  readonly project: string
+  private readonly runs: Runs
+
+  constructor() {
+    this.project = this.dir('project')
+    /* The stand-in `agy` on PATH, in a folder of its own, so the module finds a program. */
+    const bin = this.dir('bin')
+    for (const name of ['agy', 'agy.ts']) {
+      copyFileSync(join(import.meta.dir, '..', 'test', 'stand-in', name), join(bin, name))
+      chmodSync(join(bin, name), 0o755)
+    }
+    const path = process.env.PATH
+    process.env.PATH = `${bin}${delimiter}${path ?? ''}`
+    this.undo.push(() => {
+      process.env.PATH = path
+    })
+    const running: Active[] = []
+    const program: Program = { ...PROGRAM, active: async () => ({ known: true, active: running }) }
+    this.running = running
+    this.runs = new Runs({ program, spawn: () => { throw new Error('nothing is started here') }, screen: headless, every: null, watchEvery: null })
+    this.program_ = program
+  }
+
+  private readonly running: Active[]
+  private readonly program_: Program
+
+  private dir(what: string): string {
+    const one = realpathSync(mkdtempSync(join(tmpdir(), `kehikko-antigravity-behaviour-${what}-`)))
+    this.made.push(one)
+    return one
+  }
+
+  private place(space: string) {
+    const id = space.toLowerCase()
+    return { epic: id, parts: [] as string[], kehikko: KEHIKKO, kehikkoName: 'Development' }
+  }
+
+  private key(space: string): string {
+    return placeKey(this.place(space))
+  }
+
+  /** A new conversation's id, with its transcript where Antigravity keeps one (`brain/<id>/…`): it has been spoken to. */
+  private conversation(title: string): string {
+    this.n += 1
+    const id = `${String(this.n).padStart(8, '0')}-0000-4000-8000-${'0'.repeat(11)}${this.n % 10}`
+    this.ids.set(title, id)
+    /* The title its status line gave it (`conversation_title`): all the CLI says of a conversation's name. */
+    learnTitle(id, title)
+    const file = transcriptOf(id)
+    mkdirSync(dirname(file), { recursive: true })
+    const at = new Date(Date.now() - (100 - this.n) * 60_000).toISOString()
+    writeFileSync(
+      file,
+      `${JSON.stringify({ type: 'user', conversationId: id, cwd: this.project, timestamp: at, content: title })}\n`,
+    )
+    return id
+  }
+
+  private id(title: string): string {
+    const id = this.ids.get(title)
+    if (!id) throw new Error(`no conversation is called ${JSON.stringify(title)} here`)
+    return id
+  }
+
+  private title(id: string | null): string {
+    if (id === null) return 'a new conversation'
+    for (const [title, one] of this.ids) if (one === id) return title
+    return id
+  }
+
+  private must<T>(written: { ok: true; value?: T } | { ok: false; error: string }): void {
+    if (!written.ok) throw new Error(written.error)
+  }
+
+  async personStarts(space: string, title: string): Promise<void> {
+    this.must(born(this.project, this.place(space), this.conversation(title), null, { label: title }))
+  }
+
+  async rootStartsRun(space: string, title: string): Promise<void> {
+    this.must(born(this.project, this.place(space), this.conversation(title), null, { label: title, title, task: true }))
+  }
+
+  async connectsHere(space: string, title: string): Promise<void> {
+    const id = this.conversation(title)
+    this.running.push({ session: id, kind: 'interactive', called: 'interactive', handle: null, pid: 4000 + this.n, cwd: this.project, startedAt: 1, name: title })
+    const page = `page-${this.n}-behaviour`
+    this.runs.feeds(page)
+    this.runs.show(page, { projectPath: this.project, key: this.key(space), place: this.place(space), onScreen: true })
+    const needs: HereNeeds = {
+      program: this.program_,
+      showingIn: (path) => this.runs.showingIn(path),
+      knownProjects: () => [this.project],
+      hostHas: async (folder) => folder === this.project,
+      told: (path, assigned) => this.runs.told(path, assigned),
+    }
+    const said = await here(id, '', needs)
+    if (!(this.listedNow(space).includes(id))) throw new Error(`/kehikot-here did not connect it: ${said}`)
+    this.running.splice(this.running.findIndex((one) => one.session === id), 1)
+  }
+
+  private listedNow(space: string): string[] {
+    const read = readPlaces(this.project)
+    if (!read.ok) throw new Error(read.error)
+    return read.value.places[this.key(space)]?.sessions ?? []
+  }
+
+  async leftAsLastOpen(space: string, title: string): Promise<void> {
+    /* The file as a release before this one wrote it: the conversation the place last had open, named as such. */
+    const file = join(this.project, '.kehikot', 'antigravity', 'places.json')
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as { places: Record<string, { current?: string }> }
+    raw.places[this.key(space)]!.current = this.id(title)
+    writeFileSync(file, JSON.stringify(raw, null, 2))
+  }
+
+  async turnEnds(title: string, how: 'done' | 'needs-you'): Promise<void> {
+    this.must(
+      markSession(this.project, this.id(title), (entry) => {
+        entry.stated = { state: how === 'done' ? 'finished' : 'needs-you', since: Date.now() }
+        delete entry.working
+        entry.turned = true
+        return true
+      }),
+    )
+  }
+
+  async works(title: string): Promise<void> {
+    this.must(
+      markSession(this.project, this.id(title), (entry) => {
+        entry.stated = { state: 'working', since: Date.now() }
+        entry.working = new Date().toISOString()
+        return true
+      }),
+    )
+  }
+
+  async recordWritten(): Promise<void> {
+    /* Any write: the module looks at a conversation and finds nothing new to say. */
+    const [first] = this.ids.values()
+    this.must(markSession(this.project, first!, () => false))
+  }
+
+  private async listing(space: string): Promise<Listing> {
+    const query = new URLSearchParams({ projectPath: this.project, key: this.key(space) })
+    const said = await answer('GET', '/api/place', query, null, TICKET)
+    if (!said) throw new Error('the module does not answer /api/place')
+    const body = said.body as Listing & { ok: boolean; error?: string }
+    if (!body.ok) throw new Error(body.error ?? 'the listing failed')
+    return body
+  }
+
+  async opens(space: string): Promise<string> {
+    const step = decide(await this.listing(space))
+    if (step.do !== 'open') throw new Error(`the place would ${step.do} the program, not open a conversation`)
+    return this.title(step.session)
+  }
+
+  async listed(space: string): Promise<string[]> {
+    const listing = await this.listing(space)
+    const ids = listing.sessions.map((one) => one.id)
+    const own = listing.own && ids.includes(listing.own) ? [listing.own] : []
+    return [...own, ...ids.filter((id) => id !== listing.own)].map((id) => this.title(id))
+  }
+
+  async othersItems(): Promise<{ label: string; detail: string }[]> {
+    const read = readPlaces(this.project)
+    if (!read.ok) throw new Error(read.error)
+    /* The titles the program says, as the module's runs learn them. */
+    const known = await this.program_.sessions(this.project, [...this.ids.values()])
+    const titles = new Map(known.map((one) => [one.id, one.label]))
+    return recordRows(read.value, this.project, Date.now(), titles)
+      .filter((row) => row.id.startsWith('others-here:'))
+      .map((row) => ({ label: row.label, detail: row.detail }))
+  }
+
+  async deletes(space: string, title: string, confirm: boolean): Promise<{ outcome: string; words: string }> {
+    const said = await answer('POST', '/api/delete-other', new URLSearchParams(), { projectPath: this.project, key: this.key(space), session: this.id(title), confirm }, TICKET)
+    if (!said) throw new Error('the module does not answer /api/delete-other')
+    const body = said.body as { outcome: string; lost?: string; said?: string; why?: string; error?: string }
+    if (!body.outcome) throw new Error(body.error ?? 'Delete answered nothing')
+    return { outcome: body.outcome, words: body.lost ?? body.said ?? body.why ?? '' }
+  }
+
+  async programHas(title: string): Promise<boolean> {
+    return (await recordFile(this.project, this.id(title))) !== null
+  }
+
+  async end(): Promise<void> {
+    for (const one of this.undo.reverse()) one()
+    for (const one of this.made) if (existsSync(one)) rmSync(one, { recursive: true, force: true })
+  }
+}
