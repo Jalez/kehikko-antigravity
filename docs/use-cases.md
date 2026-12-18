@@ -3,6 +3,8 @@
 > **Draft for the person to review.** An agent wrote this list from the README and the code; nothing in it has been
 > decided yet. Reword, merge, split or strike a line. Every use case gets an end-to-end Gherkin scenario in
 > `behaviour/`, tagged `@UC-ANTIGRAVITY-…`; until a use case has one it is listed as uncovered, and that list only shrinks.
+>
+> From docs, not yet run against the real CLI.
 
 The use cases, in the person's words, and the ones an agent has. An id is for good: reword a line freely, never reuse or
 rename its id. "Covered" means a scenario walks the use case, not that every word of the line is tested.
@@ -40,6 +42,7 @@ rename its id. "Covered" means a scenario walks the use case, not that every wor
 - **UC-ANTIGRAVITY-17** An agent lists the places and conversations of a project, with their state and context, through the module's door.
 - **UC-ANTIGRAVITY-18** An agent says how its turn ended (done, research complete, needs a decision) and the person is told accordingly; a turn that said nothing is reminded once, not sent back.
 - **UC-ANTIGRAVITY-19** A space started for a step or a task opens its conversation with the brief, adds each turn to the step's record, and I can stop it.
+- **UC-ANTIGRAVITY-20** I place a module on the kehikko and the shell commands it guards (a test run, a build) are run through it or refused with its reason, in the conversation and its subagents; the skills of the modules there, and the ones I wrote for the kehikko, are in that conversation's `/` menu and nowhere else.
 
 ## Writing a test
 
