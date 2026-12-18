@@ -2,11 +2,13 @@ import { describe, test } from 'bun:test'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { runFeatures } from 'kehikot-agent-kit/behaviour/gherkin'
+import { runFeatures, type StepDefinition } from 'kehikot-agent-kit/behaviour/gherkin'
 import { placesSteps } from 'kehikot-agent-kit/behaviour/places-steps'
 import { agentConformanceFeature, agentConformanceWorld } from 'kehikot-module-protocol/testing'
 
 import { conformanceHooks, conformanceSteps } from './conformance.ts'
+import { securitySteps } from './security-steps.ts'
+import { SecurityWorld } from './security-world.ts'
 import { AntigravityWorld } from './world.ts'
 
 /**
@@ -15,13 +17,19 @@ import { AntigravityWorld } from './world.ts'
  *
  * And the protocol's `agent-conformance.feature`, what every agent module promises, with the protocol's own steps
  * given this module's door, runs and stand-in program (`conformance.ts`).
+ *
+ * The security features (`@world:security`: the launch key, placement, edit guards) are played in `SecurityWorld`, with
+ * their own steps.
  */
 const features = readdirSync(import.meta.dir)
   .filter((name) => name.endsWith('.feature'))
   .sort()
   .map((name) => ({ file: `behaviour/${name}`, text: readFileSync(join(import.meta.dir, name), 'utf8') }))
 
-runFeatures({ features, steps: placesSteps<AntigravityWorld>(), world: async () => new AntigravityWorld(), runner: { describe, test } })
+/* Two worlds, one binding: every sentence of every feature has one definition, of whichever world plays it. */
+type World = AntigravityWorld | SecurityWorld
+const steps = [...placesSteps<AntigravityWorld>(), ...securitySteps] as unknown as StepDefinition<World>[]
+runFeatures<World>({ features, steps, world: async () => new AntigravityWorld(), worlds: { security: async () => new SecurityWorld() }, runner: { describe, test } })
 
 describe('the agent-module conformance', () => {
   conformanceHooks()
