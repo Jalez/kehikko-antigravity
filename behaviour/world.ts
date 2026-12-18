@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
@@ -8,7 +9,7 @@ import { answer, type Listing } from '../doors.ts'
 import { here, type HereNeeds } from '../here.ts'
 import { Runs, TICKET, headless } from '../live.ts'
 import { placeKey } from '../place.ts'
-import { PROGRAM, learnTitle, recordFile, transcriptOf, type Active, type Program } from '../program.ts'
+import { PROGRAM, brainDir, learnTitle, recordFile, transcriptOf, type Active, type Program } from '../program.ts'
 import { born, markSession, readPlaces } from '../record.ts'
 import { decide } from '../src/view/places.ts'
 
@@ -49,14 +50,12 @@ export class AntigravityWorld implements PlacesWorld {
     this.undo.push(() => {
       process.env.PATH = path
     })
-    const running: Active[] = []
-    const program: Program = { ...PROGRAM, active: async () => ({ known: true, active: running }) }
-    this.running = running
+    const program: Program = { ...PROGRAM, active: async () => ({ known: true, active: this.running }) }
     this.runs = new Runs({ program, spawn: () => { throw new Error('nothing is started here') }, screen: headless, every: null, watchEvery: null })
     this.program_ = program
   }
 
-  private readonly running: Active[]
+  private readonly running: Active[] = []
   private readonly program_: Program
 
   private dir(what: string): string {
@@ -77,11 +76,15 @@ export class AntigravityWorld implements PlacesWorld {
   /** A new conversation's id, with its transcript where Antigravity keeps one (`brain/<id>/…`): it has been spoken to. */
   private conversation(title: string): string {
     this.n += 1
-    const id = `${String(this.n).padStart(8, '0')}-0000-4000-8000-${'0'.repeat(11)}${this.n % 10}`
+    /* A fresh id each time: the module's runs live as long as the test process, so an id an earlier scenario used
+       would still name that scenario's run (and its title) here. */
+    const id = randomUUID()
     this.ids.set(title, id)
     /* The title its status line gave it (`conversation_title`): all the CLI says of a conversation's name. */
     learnTitle(id, title)
     const file = transcriptOf(id)
+    /* Its transcript is Antigravity's, under the test's home: removed with the scenario. */
+    this.made.push(brainDir(id))
     mkdirSync(dirname(file), { recursive: true })
     const at = new Date(Date.now() - (100 - this.n) * 60_000).toISOString()
     writeFileSync(
