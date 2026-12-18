@@ -50,14 +50,12 @@ export class AntigravityWorld implements PlacesWorld {
     this.undo.push(() => {
       process.env.PATH = path
     })
-    const running: Active[] = []
-    const program: Program = { ...PROGRAM, active: async () => ({ known: true, active: running }) }
-    this.running = running
+    const program: Program = { ...PROGRAM, active: async () => ({ known: true, active: this.running }) }
     this.runs = new Runs({ program, spawn: () => { throw new Error('nothing is started here') }, screen: headless, every: null, watchEvery: null })
     this.program_ = program
   }
 
-  private readonly running: Active[]
+  private readonly running: Active[] = []
   private readonly program_: Program
 
   private dir(what: string): string {
