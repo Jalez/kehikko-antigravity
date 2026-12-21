@@ -21,8 +21,7 @@ export class ProgramWorld {
   }
 }
 
-export const programSteps = defineSteps<ProgramWorld>(step => {
-
+const launchSteps = defineSteps<ProgramWorld>(step => {
   // Start and resume the selected conversation
   step("a new Antigravity conversation", w => {
     w.id = PROGRAM.newId()
@@ -96,7 +95,9 @@ export const programSteps = defineSteps<ProgramWorld>(step => {
   step("only the session directory and its settings are added", w => {
     expect(w.args).toEqual(['--add-dir', '/tmp/agy-task', '--settings', '/tmp/agy-task/settings.json'])
   })
+})
 
+const menuSteps = defineSteps<ProgramWorld>(step => {
   // Choose another conversation and control context
   step("the introduction is open beside a build conversation", w => {
     w.controls = rows[0]!
@@ -142,6 +143,8 @@ export const programSteps = defineSteps<ProgramWorld>(step => {
     expect(w.args).toEqual(expect.arrayContaining(["install-log", "try-again"]))
   })
 })
+
+export const programSteps = [...launchSteps, ...menuSteps]
 
 const auth = { epic: 'auth', parts: [], kehikko: { key: 'k1a2b3c4' }, kehikkoName: 'Development' }
 
