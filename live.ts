@@ -2160,6 +2160,7 @@ export class Runs {
         spacesTree: (project) => askHost('spaces.tree', {}, { module: ID, project }).then((asked) => (asked.ok ? asked.data.tree : null)),
       },
     )
+    if (run?.switchedFrom) return null
     return addressed ? answerOf([notes?.injectSteps[0].systemMessage.systemMessage, addressed].filter(Boolean).join('\n')) : notes
   }
 
@@ -2186,7 +2187,11 @@ export class Runs {
    * Null: run it as written — and so on any error.
    */
   async guard(session: string, token: string | null, input: unknown, direct: boolean, posting?: PostingAsked): Promise<ToolAnswer | typeof CLEAR | null | 'unknown'> {
+    // A cached queue rewrite can embed the launch token in a shell command.
+    const refused = { decision: 'deny', reason: 'Open this conversation in its own terminal to use guarded tools.' } as const
+    if (token && this.switchedToken(token)) return refused
     const said = await this.guards.guard(session, token, input, direct, posting)
+    if (token && this.switchedToken(token)) return refused
     /* Asked before a guarded tool runs. A refused one is over already; `unknown` is asked again. */
     if (said !== 'unknown') this.called(token, said && 'decision' in said && said.decision === 'deny' ? 'post' : 'pre')
     return said

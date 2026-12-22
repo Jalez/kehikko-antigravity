@@ -224,6 +224,8 @@ export class AntigravityWorld implements PlacesWorld {
       expect(runs.sessionOf(run.id)).toBe(run.id)
       expect(runs.sessionOf(id)).toBe(id)
       expect(runs.startedOf(token)).toBeNull()
+      const guarded = await runs.guard(id, token, { toolCall: { name: 'run_command', args: { CommandLine: 'bun test' } } }, false)
+      expect(guarded).toMatchObject({ decision: 'deny' })
       expect(runs.tellFinished(token, 'needs-decision', 'Foreign?')).toBeNull()
       expect(runs.tellAdopted(token, 'needs-decision', 'Foreign?')).toBeNull()
       expect(runs.tellVouched(token, 'needs-decision', 'Foreign?', { project: this.project, conversation: old })).toBeNull()
