@@ -1,3 +1,6 @@
+import { expect } from 'bun:test'
+import { agentMessageSchema } from 'kehikot-module-protocol'
+import { ID } from '../ids.ts'
 import { tidy } from '../recordModel.ts'
 import { change } from '../recordStorage.ts'
 import { randomUUID } from 'node:crypto'
@@ -164,9 +167,19 @@ export class AntigravityWorld implements PlacesWorld {
       entry.turned = true
       return true
     }))
+    const pending = { id: 'aabbaabb', at: 2, text: 'Proceed?', choices: ['Yes', 'No'] }
+    const closed = { ...pending, id: '11111111', at: 1, closed: { kind: 'cancelled' as const, at: 3 } }
+    const legacy = { at: 4, text: 'Where?', choices: ['Main', 'Release'] }
+    this.must(change(this.project, places => {
+      places.sessions[old]!.decisions = [closed, pending]
+      places.sessions[next] = { added: '', label: to, lastActive: null, decision: legacy }
+    }, true))
     this.must(follow(this.project, old, next, { label: to }))
     // Read through the restart parser synchronously, before held writes can flush.
     const disk = this.onDisk()
+    expect(disk.sessions[next]?.decisions).toEqual([closed, pending, { ...legacy, id: 'legacy-4' }])
+    expect(disk.sessions[old]?.decisions).toBeUndefined()
+    expect(disk.sessions[old]?.decision).toBeUndefined()
     const key = this.key(space)
     if (homeOf(disk, old) || homeOf(disk, next) !== key || disk.places[key]?.own !== next ||
         disk.places[key]?.current !== next || byToken(disk, token)?.id !== next ||
@@ -199,9 +212,28 @@ export class AntigravityWorld implements PlacesWorld {
       await runs.track(run)
       if (run.settled !== id) throw new Error('The terminal did not switch')
     }
+    const question = { id: 'deadbeef', text: 'Proceed?', at: 5, choices: ['Yes', 'No'] }
+    this.must(change(this.project, places => { places.sessions[old]!.decisions = [question] }, true))
+    const reply = agentMessageSchema.parse({
+      id: 1, at: new Date().toISOString(), from: { module: 'kehikot.inbox', name: 'Inbox', person: true, session: null, place: { epic: null, kehikko: null } },
+      to: { session: { module: ID, session: old } }, answers: question.text, answerItem: { module: ID, id: old + ':decision:deadbeef' }, body: 'Yes',
+    })
     const extra = this.conversation('Unassigned')
     for (const id of [next, extra]) {
       await switchTo(id)
+      expect(runs.sessionOf(run.id)).toBe(run.id)
+      expect(runs.sessionOf(id)).toBe(id)
+      expect(runs.startedOf(token)).toBeNull()
+      expect(runs.tellFinished(token, 'needs-decision', 'Foreign?')).toBeNull()
+      expect(runs.tellAdopted(token, 'needs-decision', 'Foreign?')).toBeNull()
+      expect(runs.tellVouched(token, 'needs-decision', 'Foreign?', { project: this.project, conversation: old })).toBeNull()
+      await runs.context('PreInvocation', old, token, 'cancel deadbeef')
+      runs.received(token, [reply])
+      expect(runs.deliver(old, 'Yes', [reply])).toBe(false)
+      const read = readPlaces(this.project)
+      if (!read.ok) throw new Error(read.error)
+      expect(read.value.sessions[old]?.decisions).toEqual([question])
+      expect(read.value.sessions[id]?.decisions).toBeUndefined()
       if (owns() || (await runs.recordedPlace(token, this.project)).place ||
           byToken(this.onDisk(), token)?.id !== old) throw new Error('Switched terminal inherited authority')
     }

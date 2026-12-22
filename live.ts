@@ -1939,7 +1939,7 @@ export class Runs {
   /** The run a session id names — by the id it was opened under or the one it settled as. */
   find(id: string): Run | null {
     for (const run of this.runs.values()) {
-      if (run.what === 'session' && (run.id === id || run.settled === id)) return run
+      if (run.what === 'session' && (run.id === id || run.settled === id || run.switchedFrom === id)) return run
     }
     return null
   }
@@ -2093,9 +2093,15 @@ export class Runs {
     this.tokens.issue(token, started)
   }
 
+  /** A terminal retains its launch credentials across /resume. Do not fall back
+   * to the saved owner while another conversation is using the terminal. */
+  switchedToken(token: string): boolean {
+    return [...this.runs.values()].some(run => !run.ended && run.token === token && run.switchedFrom)
+  }
+
   /** Where the conversation behind a token was started (the kit's `startedOf`). Null for a token this module never gave out. */
   startedOf(token: string): Started | null {
-    if (this.sessions().some((run) => run.token === token && run.switchedFrom)) return null
+    if (this.switchedToken(token)) return null
     return this.tokens.startedOf(token)
   }
 
@@ -2119,7 +2125,7 @@ export class Runs {
        before the conversation is filed and pages are told: from the hook of its own plugin. */
     const run = token && PLACE_TOKEN.test(token) ? [...this.runs.values()].find((one) => one.what === 'session' && !one.ended && one.token === token) : undefined
     if (run && event === 'SessionStart' && this.program.isId(session) && session !== (run.settled ?? run.id)) await this.moveTo(run, session).catch(() => {})
-    if (run?.switchedFrom) return null
+    if (run?.switchedFrom || (run?.settled && run.settled !== session)) return null
     let addressed: string | null = null
     if (event === 'PreInvocation' && prompt && token && this.program.isId(session)) {
       const project = this.decisionProject(token)
@@ -2198,12 +2204,13 @@ export class Runs {
 
   /** What a conversation of this project was last told, for the page's "What this conversation was told" (the kit's `toldFor`). */
   toldFor(projectPath: string | null, session: string): Said | null {
+    if (this.find(session)?.switchedFrom) return null
     return this.tokens.toldFor(projectPath, session)
   }
 
   /** The place a token's conversation belongs to, as the record says — what a Kehikot door is told (the kit's `placeOf`). */
   placeOf(token: string, projectPath: string | null): RecordedPlace | null {
-    if (this.sessions().some((run) => run.token === token && run.switchedFrom)) return null
+    if (this.switchedToken(token)) return null
     return this.tokens.placeOf(token, projectPath)
   }
 
@@ -2214,6 +2221,7 @@ export class Runs {
 
   /** What the host is answered about a token (`/api/kehikot/place`, the kit's `recordedPlace`). */
   async recordedPlace(token: string, projectPath: string | null, facts = false): Promise<RecordedPlaceResult> {
+    if (this.switchedToken(token)) return { ok: true, place: null }
     const result = await this.tokens.recordedPlace(token, projectPath, facts)
     if (result.place && this.placeOf(token, projectPath)?.conversation !== result.place.conversation) return { ok: true, place: null }
     return result
@@ -2693,7 +2701,9 @@ export class Runs {
       for (const viewer of run.viewers) viewer.say({ exists: true, session: run.settled })
     }
     run.asked += 1
-    const known = (await this.program.sessions(run.projectPath, [run.settled])).find((one) => one.id === run.settled)
+    const session = run.settled
+    const known = (await this.program.sessions(run.projectPath, [session])).find((one) => one.id === session)
+    if (run.switchedFrom || run.settled !== session) return
     const label = known?.label ?? ''
     if (run.place) {
       /* Started here: it belongs here from its first moment, with its token. */
@@ -2778,6 +2788,7 @@ export class Runs {
    * Null for a key no record of a known project holds.
    */
   tellAdopted(token: string, kind: string, label: string, choices?: string[]): string | null {
+    if (this.switchedToken(token)) return null
     if (!PLACE_TOKEN.test(token) || !(TURN_KINDS as readonly string[]).includes(kind)) return null
     const projects = [...new Set([...(placedKeys.has(token) ? [placedKeys.get(token)!] : []), ...this.projects])]
     for (const projectPath of projects) {
@@ -2795,6 +2806,7 @@ export class Runs {
    * conversation it is; only one this module runs, with a record of its own, is told. A record with no key is given it.
    */
   tellVouched(token: string, kind: string, label: string, place: Pick<DoorPlace, 'project' | 'conversation' | 'address'>, choices?: string[]): string | null {
+    if (this.switchedToken(token)) return null
     if (!PLACE_TOKEN.test(token) || !(TURN_KINDS as readonly string[]).includes(kind) || (place.address && place.address.module !== ID)) return null
     this.know(place.project)
     const found = this.tellAdopted(token, kind, label, choices)
@@ -2949,6 +2961,10 @@ export class Runs {
    * line (`statused`). `thread` is the conversation it said it is on, when it said.
    */
   private said(run: Run, event: string, thread: string | null): void {
+    if (run.switchedFrom || (run.settled && thread && thread !== run.settled && this.program.isId(thread))) {
+      if (thread && thread !== run.settled) void this.moveTo(run, thread).catch(() => {})
+      return
+    }
     const state = this.program.signal(event)
     /* A new turn: working after a turn ended (or before any). What the last turn was tagged with,
        or was about to be, is over. Not on every model call: the CLI calls the model many times in
@@ -2980,7 +2996,7 @@ export class Runs {
       if (!run.settled) {
         learnSession(run.id, thread)
         void this.settle(run).catch(() => {})
-      } else if (thread !== run.settled) void this.moveTo(run, thread).catch(() => {})
+      }
     }
     if (state) this.become(run, state)
   }
@@ -3254,6 +3270,7 @@ export class Runs {
   }
 
   private decisionProject(token: string): string | undefined {
+    if (this.switchedToken(token)) return
     if (!PLACE_TOKEN.test(token)) return
     const known = this.startedOf(token)?.projectPath ?? placedKeys.get(token)
     if (known) return known
@@ -3439,6 +3456,7 @@ export class Runs {
    */
   stopTask(asked: string): AgentTaskStopResult {
     const run = this.find(asked) ?? this.find(this.sessionOf(asked))
+    if (run?.switchedFrom) return { outcome: 'gone', why: '' }
     const id = run ? run.id : asked
     if (!this.taskIds.has(asked) && !this.taskIds.has(id) && !(run?.settled && this.taskIds.has(run.settled))) return { outcome: 'gone', why: '' }
     if (!run || run.what !== 'session' || run.ended) return { outcome: 'stopped', why: '' }
