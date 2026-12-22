@@ -1,3 +1,4 @@
+import { decisionSteps } from './decision-steps.ts'
 import { describe, test } from 'bun:test'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -29,7 +30,7 @@ const features = readdirSync(import.meta.dir)
 
 /* Three worlds, one binding: every sentence of every feature has one definition, of whichever world plays it. */
 type World = AntigravityWorld | SecurityWorld | ProgramWorld
-const steps = [...placesSteps<AntigravityWorld>(), ...defineSteps<AntigravityWorld>((define) => {
+const steps = [...decisionSteps, ...placesSteps<AntigravityWorld>(), ...defineSteps<AntigravityWorld>((define) => {
   define('the person replaces the owner of {string} beside a multi-space history', (w, space) => w.scopedReplacement(String(space)))
   define('an old window tries to disconnect the moved chat from {string}', (w, space) => w.staleDetach(String(space)))
   define('two windows reopen {string} together after a restart', (w, space) => w.reopenTogether(String(space)))

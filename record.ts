@@ -1,3 +1,4 @@
+import { pendingDecisions, readDecisions } from 'kehikot-agent-kit/run/decisions'
 import { attachedIds, assertAvailable, AttachmentConflict } from 'kehikot-agent-kit/record/belong'
 import { type SpaceStep } from './spaces.ts'
 import { currentAt, listedAt } from 'kehikot-agent-kit/record/reads'
@@ -114,9 +115,12 @@ export function follow(projectPath: string | null | undefined, from: string, to:
     /* It goes on in the folder it ran in. */
     if (was?.folder && !now.folder) now.folder = was.folder
     /* Its question too: asked by the conversation, not by the step behind it. */
-    if (was?.decision) {
-      now.decision ??= was.decision
+    if (was && (was.decision || was.decisions)) {
+      const decisions = [...(was.decisions ?? pendingDecisions(was)), ...(now.decisions ?? pendingDecisions(now))]
+      delete now.decision
+      Object.assign(now, readDecisions({ decisions }))
       delete was.decision
+      delete was.decisions
     }
     /* One token, one conversation: the step behind it gives it up. */
     if (was?.token && now.token === was.token) delete was.token
@@ -392,7 +396,7 @@ function describe(places: Places, id: string, about: { label?: string; lastActiv
     ...(was?.stated ? { stated: was.stated } : {}),
     ...(was?.resumed ? { resumed: was.resumed } : {}),
     ...(was?.cutOff ? { cutOff: was.cutOff } : {}),
-    ...(was?.decision ? { decision: was.decision } : {}),
+    ...readDecisions(was),
     ...(was?.step ? { step: was.step } : {}),
     ...(was?.prepare ? { prepare: true as const } : {}),
     ...(was?.task ? { task: true as const } : {}),

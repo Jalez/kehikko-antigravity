@@ -75,7 +75,7 @@ export class AntigravityWorld implements PlacesWorld {
   }
 
   /** A new conversation's id, with its transcript where Antigravity keeps one (`brain/<id>/…`): it has been spoken to. */
-  private conversation(title: string): string {
+  conversation(title: string): string {
     this.n += 1
     /* A fresh id each time: the module's runs live as long as the test process, so an id an earlier scenario used
        would still name that scenario's run (and its title) here. */
