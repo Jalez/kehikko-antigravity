@@ -1,3 +1,4 @@
+import { tidy } from '../recordModel.ts'
 import { change } from '../recordStorage.ts'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,7 +12,7 @@ import { here, type HereNeeds } from '../here.ts'
 import { placeEntryFor, Runs, TICKET, headless } from '../live.ts'
 import { placeKey } from '../place.ts'
 import { PROGRAM, brainDir, learnTitle, recordFile, transcriptOf, type Active, type Program } from '../program.ts'
-import { assign, homeOf, born, flushRecord, markSession, readPlaces } from '../record.ts'
+import { assign, homeOf, born, follow, byToken, passToken, flushRecord, markSession, readPlaces } from '../record.ts'
 import { decide } from '../src/view/places.ts'
 
 /**
@@ -148,6 +149,94 @@ export class AntigravityWorld implements PlacesWorld {
       places.places[key]!.sessions.push(id)
       places.sessions[id] = { added: new Date().toISOString(), lastActive: null, label: title, home: key, ...(task ? { task: true as const } : {}) }
     }))
+  }
+
+  private onDisk() {
+    return tidy(JSON.parse(readFileSync(join(this.project, '.kehikot', 'antigravity', 'places.json'), 'utf8')))
+  }
+
+  async handoff(from: string, to: string, space: string): Promise<void> {
+    const old = this.id(from)
+    const next = this.conversation(to)
+    const token = 'session-change-test-key-123456'
+    this.must(markSession(this.project, old, (entry) => {
+      entry.token = token
+      entry.turned = true
+      return true
+    }))
+    this.must(follow(this.project, old, next, { label: to }))
+    // Read through the restart parser synchronously, before held writes can flush.
+    const disk = this.onDisk()
+    const key = this.key(space)
+    if (homeOf(disk, old) || homeOf(disk, next) !== key || disk.places[key]?.own !== next ||
+        disk.places[key]?.current !== next || byToken(disk, token)?.id !== next ||
+        !disk.sessions[old]?.turned || !placeEntryFor(disk, next) || placeEntryFor(disk, old)) {
+      throw new Error('Continuation did not commit the new owner, token and preserved history together')
+    }
+  }
+
+  async switchOnly(from: string, to: string): Promise<void> {
+    const old = this.id(from)
+    const next = this.id(to)
+    const token = 'session-change-test-key-123456'
+    this.must(change(this.project, (places) => { places.sessions[old]!.token = token }, true))
+    const program: Program = {
+      ...this.program_,
+      supports: async (file) => ({ ...await this.program_.supports(file), backgrounds: false, lists: true, plugins: false, configures: true }),
+    }
+    const runs = new Runs({
+      program, screen: headless, every: null, watchEvery: null, meterEvery: null,
+      host: null, doors: async () => [], place: async () => null, configBase: this.dir('config'),
+      spawn: () => ({ pid: 0, write() {}, resize() {}, kill() {}, onData() {}, onExit() {} }),
+    })
+    const run = await runs.open({ what: 'session', projectPath: this.project, place: this.place('Auth'), session: old, cols: 120, rows: 40 },
+      { say() {}, output() {}, close() {} })
+    if ('code' in run) throw new Error(run.why)
+    const owns = () => runs.deliverySessions().some((one) => one.own && one.token === token)
+    if (run.token !== token || !owns()) throw new Error('Original session did not own delivery')
+    const switchTo = async (id: string) => {
+      this.running.splice(0, this.running.length, { session: id, kind: 'interactive', called: 'interactive', handle: null, pid: run.pty.pid, cwd: this.project, startedAt: 1, name: to })
+      await runs.track(run)
+      if (run.settled !== id) throw new Error('The terminal did not switch')
+    }
+    const extra = this.conversation('Unassigned')
+    for (const id of [next, extra]) {
+      await switchTo(id)
+      if (owns() || (await runs.recordedPlace(token, this.project)).place ||
+          byToken(this.onDisk(), token)?.id !== old) throw new Error('Switched terminal inherited authority')
+    }
+    await switchTo(old)
+    if (!owns()) throw new Error('Returning to the original conversation did not restore delivery')
+    this.must(assign(this.project, this.place('Auth'), extra, { own: true, replace: [old] }))
+    if (owns()) throw new Error('Replaced chat kept delivery')
+    this.must(assign(this.project, this.place('Auth'), old, { own: true, replace: [extra] }))
+  }
+
+  async conflictingHandoff(from: string, to: string): Promise<void> {
+    const old = this.id(from)
+    const next = this.id(to)
+    const token = 'session-change-test-key-123456'
+    this.must(change(this.project, (places) => { places.sessions[old]!.token = token }, true))
+    const before = JSON.stringify(this.onDisk())
+    const folder = join(this.project, '.kehikot', 'antigravity')
+    const unassigned = this.conversation('Not yet attached')
+    chmodSync(folder, 0o500)
+    try {
+      if (follow(this.project, old, unassigned).ok || JSON.stringify(this.onDisk()) !== before) throw new Error('Failed handoff changed the record')
+    } finally {
+      chmodSync(folder, 0o700)
+    }
+    if (follow(this.project, old, next).ok) throw new Error('Cross-space continuation accepted')
+    const passed = passToken(this.project, old, next)
+    if ((passed.ok && byToken(passed.value, token)?.id !== old) || JSON.stringify(this.onDisk()) !== before) {
+      throw new Error('A cross-space switch moved the original token')
+    }
+    const program: Program = { ...this.program_, topOf: async () => ({ id: next }) }
+    const runs = new Runs({ program, spawn: () => { throw new Error('unexpected spawn') }, screen: headless, every: null, watchEvery: null })
+    const seen: string[] = []
+    const result = await runs.open({ what: 'session', projectPath: this.project, place: this.place('Auth'), session: old, cols: 120, rows: 40 },
+      { say(message) { if (typeof message.session === 'string') seen.push(message.session) }, output() {}, close() {} })
+    if (!('code' in result) || seen.includes(next) || JSON.stringify(this.onDisk()) !== before) throw new Error('Refused continuation reached the viewer')
   }
 
   async failedStart(space: string): Promise<void> {
