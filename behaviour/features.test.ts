@@ -33,6 +33,7 @@ type World = AntigravityWorld | SecurityWorld | ProgramWorld
 const steps = [...decisionSteps, ...placesSteps<AntigravityWorld>(), ...defineSteps<AntigravityWorld>((define) => {
   define('the person replaces the owner of {string} beside a multi-space history', (w, space) => w.scopedReplacement(String(space)))
   define('an old window tries to disconnect the moved chat from {string}', (w, space) => w.staleDetach(String(space)))
+  define('two windows retry {string} after a storage failure and a failed launch', (w, space) => w.failedStart(String(space)))
   define('two windows reopen {string} together after a restart', (w, space) => w.reopenTogether(String(space)))
   define('the person keeps {string} in {string}', (w, title, space) => w.choose(String(space), String(title)))
 }), ...securitySteps, ...connectionSteps, ...programSteps] as unknown as StepDefinition<World>[]
