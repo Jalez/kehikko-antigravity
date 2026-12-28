@@ -24,6 +24,7 @@
  * names a conversation or takes a prompt. An empty line or `1` is yes; anything else ends it. Every line
  * the QUESTION read is kept in `trust-heard` beside its conversations, so a test sees what was typed into it.
  */
+import { callTool, progressDots, trustLine } from './runtime.js'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -66,14 +67,8 @@ if (process.env.STANDIN_TRUST) {
   const trusted = join(home, `trusted${realpathSync(process.cwd()).replace(/[^a-zA-Z0-9]/g, '-')}`)
   if (!existsSync(trusted)) {
     out('Do you trust the contents of this project? 1. Yes, I trust this folder  2. No, exit\n')
-    let at: number
-    while ((at = buffer.search(/[\r\n]/)) < 0) {
-      const next = await typed.next()
-      if (next.done) process.exit(1)
-      buffer += String(next.value)
-    }
-    const answer = buffer.slice(0, at)
-    buffer = buffer.slice(at + 1)
+    const { answer, rest } = await trustLine(buffer, typed, () => process.exit(1))
+    buffer = rest
     appendFileSync(join(home, 'trust-heard'), `${answer}\n`)
     if (answer !== '' && answer !== '1') {
       out('stand-in agy: not trusted\n')
@@ -234,12 +229,8 @@ if (line) {
   out(`you said: ${line}\n`)
 }
 
-let dots: ReturnType<typeof setInterval> | null = null
+const { start: workingDots, quiet } = progressDots(out)
 let answering: 'permission' | 'question' | null = null
-const quiet = () => {
-  if (dots) clearInterval(dots)
-  dots = null
-}
 process.on('SIGHUP', () => {
   out('stand-in agy: hung up\n')
   process.exit(0)
@@ -276,7 +267,7 @@ for await (const chunk of { [Symbol.asyncIterator]: () => typed }) {
       out('interrupted\n')
     } else if (said === '/work') {
       await turn(said, true)
-      dots = setInterval(() => out('.'), 1000)
+      workingDots()
     } else if (said === '/ask') {
       await turn(said, true)
       await fire('PreToolUse', { toolCall: { name: 'run_command', args: { CommandLine: 'rm -rf build' } }, stepIdx: 2 }, 'run_command')
@@ -296,20 +287,7 @@ for await (const chunk of { [Symbol.asyncIterator]: () => typed }) {
       await status()
       out('compacted\n')
     } else if (said.startsWith('/mcp ')) {
-      const [, server, tool, ...args] = said.split(' ')
-      const url = doors.get(server ?? '')
-      if (!url) out(`no MCP server ${server}\n`)
-      else {
-        try {
-          const call = (body: unknown, id?: string) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(id ? { 'mcp-session-id': id } : {}) }, body: JSON.stringify(body) })
-          const init = await call({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'stand-in agy', version: '0' } } })
-          const sid = init.headers.get('mcp-session-id') ?? undefined
-          const answer = await call({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: args.length ? JSON.parse(args.join(' ')) : {}, _meta: { 'antigravity.google/root_conversation_id': session } } }, sid)
-          out(`mcp ${server} ${tool}: ${(await answer.text()).slice(0, 2000)}\n`)
-        } catch (error) {
-          out(`mcp ${server} ${tool} failed: ${error instanceof Error ? error.message : String(error)}\n`)
-        }
-      }
+      await callTool(said, doors, 'stand-in agy', out, { 'antigravity.google/root_conversation_id': session })
     } else {
       await turn(said)
       out(`you said: ${said}\n`)

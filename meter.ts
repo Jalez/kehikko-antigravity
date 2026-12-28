@@ -1,3 +1,6 @@
+import { type Context as MeterContext, meterWords, costSaid, type Usage, percentOf } from 'kehikot-agent-kit/record/meter'
+export { tokensSaid, costSaid, type Compaction, type Usage, percentOf } from 'kehikot-agent-kit/record/meter'
+
 /**
  * How full a conversation's context window is, and what else the CLI's own status line says about a
  * session — read without anybody typing anything into it.
@@ -35,23 +38,6 @@ export function windowFor(said: number | null): { window: number; sure: boolean 
 /** Where this module warns, and the window itself: the CLI says no point of its own. */
 export function thresholds(window: number): { compactAt: number; warnAt: number; effective: number } {
   return { compactAt: window, warnAt: Math.round(window * WARN_SHARE), effective: window }
-}
-
-export const percentOf = (tokens: number, window: number): number => (window > 0 ? Math.min(100, Math.max(0, Math.round((tokens / window) * 100))) : 0)
-
-/** One request's own numbers. `input` is what was sent new, `cacheRead` and `cacheWrite` what the prompt cache read and wrote. */
-export interface Usage {
-  input: number
-  cacheRead: number
-  cacheWrite: number
-  output: number
-}
-
-export interface Compaction {
-  at: number | null
-  trigger: string
-  before: number | null
-  after: number | null
 }
 
 /** What a session's status line last said, as this module keeps it (`readStatus`). */
@@ -130,27 +116,7 @@ export function modelName(id: string): string {
 }
 
 /** A session's context, whole: what the page draws, the list's rows carry and the MCP tool says. */
-export interface Context {
-  /** The tokens in the window now, or null when nothing has been sent yet. */
-  tokens: number | null
-  window: number
-  /** Whether the CLI itself said the window. */
-  windowSure: boolean
-  percent: number | null
-  compactAt: number
-  warnAt: number
-  effective: number
-  soon: boolean
-  model: { id: string; name: string } | null
-  /** The CLI's own estimate at list prices; `live`: from a running session's status line. */
-  cost: { usd: number; live: boolean } | null
-  /** Never known here: the transcript is not read. Kept in the shape the page and the door share. */
-  compacted: { times: number; last: Compaction } | null
-  afterCompact: boolean
-  split: Usage | null
-  from: 'status'
-  at: number | null
-}
+export type Context = MeterContext<'status'>
 
 /** What is shown for a session, from what its status line last said. Null when it says nothing yet. */
 export function contextOf(status: StatusSaid | null): Context | null {
@@ -180,31 +146,9 @@ export function contextOf(status: StatusSaid | null): Context | null {
   }
 }
 
-/** A number of tokens as a person reads it: 823, 12k, 182k, 1.0M. */
-export function tokensSaid(tokens: number): string {
-  if (tokens < 1_000) return String(tokens)
-  if (tokens < 999_500) return `${Math.round(tokens / 1_000)}k`
-  return `${(tokens / 1_000_000).toFixed(1)}M`
-}
-
-/** Dollars as a person reads them. */
-export function costSaid(usd: number): string {
-  return usd >= 100 ? `$${Math.round(usd)}` : `$${usd.toFixed(2)}`
-}
-
-/**
- * A context in words: the share (`41%`), the line beside a meter (`82k of 1.0M · 41%`), and the
- * warning, in words and never by colour alone (`82% — filling up`).
- */
-export function contextWords(context: Context): { percent: string; line: string; warning: string | null; title: string } {
-  const pct = context.percent === null ? '—' : `${context.percent}%`
-  const line = context.tokens === null ? 'nothing sent yet' : context.window ? `${tokensSaid(context.tokens)} of ${tokensSaid(context.window)} · ${pct}` : `${tokensSaid(context.tokens)}`
-  const warning = context.soon ? `${pct} — filling up; it compacts by itself` : null
-  const parts = [
-    context.tokens === null ? 'Context: nothing sent yet in this conversation' : `Context: ${context.tokens.toLocaleString('en-US')} of ${context.window.toLocaleString('en-US')} tokens (${pct})`,
-    context.window ? 'the CLI compacts by itself, at a point it does not say' : '',
-    context.model ? context.model.name : '',
-    context.cost ? `about ${costSaid(context.cost.usd)} at list prices` : '',
-  ]
-  return { percent: pct, line, warning, title: parts.filter(Boolean).join(' · ') }
+export function contextWords(context: Context) {
+  return meterWords(context, {
+    unknownThreshold: true,
+    cost: context.cost ? `about ${costSaid(context.cost.usd)} at list prices` : '',
+  })
 }

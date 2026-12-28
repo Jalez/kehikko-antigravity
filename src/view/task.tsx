@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react'
-import { LAND_WITHIN_MS } from 'kehikot-module-protocol'
 import { useHost } from 'kehikot-module-protocol/client/react'
-import type { Landed } from 'kehikot-agent-kit/page/land-on'
-import { onOpenedLand, sessionOf } from 'kehikot-agent-kit/page/session-view'
+import { taskTarget } from 'kehikot-agent-kit/page/terminal-view'
+import { useTaskHost } from 'kehikot-agent-kit/page/session-app'
+import { useEffect, useState } from 'react'
+import { sessionOf } from 'kehikot-agent-kit/page/session-view'
 
 import { ID } from '../../ids.ts'
 import type { Kehikko } from '../../place.ts'
-import { NOT_OPENED, asksLive, itemSession } from './conversations.ts'
-import { TerminalView, keyGate } from './terminal-view.tsx'
+import { TerminalView } from './terminal-view.tsx'
 
 /**
  * The page for ONE conversation (`agent.tasks`' view, protocol 2.88.0): `/app?session=<id>`, which a
@@ -27,7 +26,6 @@ export function taskSession(search: string = typeof location === 'undefined' ? '
   return sessionOf(search, (id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))
 }
 
-type Lander = (question: string | null, live: boolean) => Landed | null
 
 /** Where the server says the conversation is (`taskTarget` in live.ts). */
 export interface TaskTarget {
@@ -42,20 +40,7 @@ export function TaskApp({ session, find }: { session: string; find: (session: st
   const [target, setTarget] = useState<TaskTarget | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [own] = useState<'light' | 'dark'>(() => (darkNow() ? 'dark' : 'light'))
-  const lander = useRef<Lander | null>(null) as MutableRefObject<Lander | null>
-  const stopLanding = useRef<(() => void) | null>(null)
-  const host = useHost(ID, {
-    onOpened: (opened) => {
-      stopLanding.current?.()
-      stopLanding.current = null
-      if (!opened.go) return
-      /* The host sends this view only its own conversation's items: the question is at the foot for the session's
-         own item (a dialog drawn now); anything else is landed in the conversation, saying where the question is. */
-      const live = itemSession(opened.item) === session && asksLive(opened.item)
-      stopLanding.current = onOpenedLand(opened, () => lander.current?.(null, live) ?? null, { gate: keyGate, notOpened: NOT_OPENED, within: LAND_WITHIN_MS })
-    },
-  })
-  useEffect(() => () => stopLanding.current?.(), [])
+  const { host, lander } = useTaskHost(useHost, ID, session)
   /* The host's theme once it greets; before that (a frame with no greeting) the person's own setting, as ever. */
   const theme = host.context ? host.theme : own
   const projectPath = host.projectPath ?? null
@@ -76,13 +61,7 @@ export function TaskApp({ session, find }: { session: string; find: (session: st
     <div className="h-full w-full" data-task={session}>
       <TerminalView
         theme={theme}
-        target={{
-          what: 'session',
-          projectPath: target.projectPath,
-          ...(target.projectId ? { projectId: target.projectId } : {}),
-          place: { epic: target.place.epic, parts: target.place.parts, kehikko: target.place.kehikko, kehikkoName: target.place.kehikkoName ?? '' },
-          session,
-        }}
+        target={taskTarget(target, session)}
         shown
         lander={lander}
         onDrawn={host.ready}

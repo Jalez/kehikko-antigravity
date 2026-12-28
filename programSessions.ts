@@ -1,3 +1,4 @@
+import { sessionAliases } from 'kehikot-agent-kit/serve/program-hooks'
 import { settledTop, type Lineage } from 'kehikot-agent-kit/serve/top'
 import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
@@ -134,18 +135,7 @@ export function headOf(id: string, _held?: ReadonlyMap<string, Recorded>, _live?
  * environment know. A conversation switched to in the same process (`/resume`, a new one) is said
  * the same way.
  */
-const LEARNED = new Map<string, string>()
-
-export function learnSession(opened: string, session: string): void {
-  if (!SESSION_ID.test(opened) || !SESSION_ID.test(session)) return
-  LEARNED.delete(opened)
-  LEARNED.set(opened, session)
-  VOUCHED.add(session)
-  while (LEARNED.size > 1024) LEARNED.delete(LEARNED.keys().next().value!)
-}
-
-/** The conversation a run's own id was said to be (`learnSession`), or null. */
-export const learnedSession = (opened: string): string | null => LEARNED.get(opened) ?? null
+export const { learnSession, learnedSession } = sessionAliases(SESSION_ID, (session) => VOUCHED.add(session))
 
 /** A session of this module's said it is on `session`, during a turn: it exists. */
 export function vouch(session: string): void {
@@ -167,7 +157,7 @@ export async function lineageOf(projectPath: string, id: string): Promise<Lineag
 
 /** The conversation `id` is, once there is a record of it: its top-level conversation (the kit's rule), never a sub-agent's. */
 export async function settled(projectPath: string, id: string): Promise<string | null> {
-  return settledTop(LEARNED.get(id) ?? id, (one) => lineageOf(projectPath, one))
+  return settledTop(learnedSession(id) ?? id, (one) => lineageOf(projectPath, one))
 }
 
 /** What `/kehikot-here` takes as a recorded conversation's folder: none is readable from the CLI's records. */
