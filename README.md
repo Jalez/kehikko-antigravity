@@ -95,6 +95,10 @@ live in the OS keyring; none were read.
   size: in a box too small for a terminal the session is started behind the tile all the same, and
   until it is spoken to the bar above it says it becomes the kehikko's own rather than that nothing is
   connected. `/kehikot-here` is only for a conversation started elsewhere.
+- **After a restart**, the space reopens its attached conversation by ID. If it cannot
+  be restored, retry or disconnect the stale attachment from the space. This keeps
+  the conversation history in Antigravity. If several conversations are attached,
+  choose which to keep before opening the terminal.
 - **One conversation chooser**, as in the Codex module: the View menu holds one chooser labelled with the
   conversation on screen ("Conversation: Fix login bug"), with this kehikko's own and the other
   conversations here under their headings, each with what it is doing in words and when it was last
