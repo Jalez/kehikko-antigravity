@@ -1,5 +1,6 @@
 /* The shared test preload (protocol 2.104.0): the running app's environment never reaches a test. */
 import 'kehikot-module-protocol/testing/setup'
+import { isolatedMachine } from 'kehikot-agent-kit/behaviour/module-checks'
 
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,15 +23,5 @@ const CONFIG = join(HOME, '.gemini', 'antigravity-cli')
 mkdirSync(CONFIG, { recursive: true })
 process.env.HOME = HOME
 /* The Bun these tests run on, for the stand-in `agy` (test/stand-in/agy runs agy.ts with it). */
-process.env.KEHIKOT_TEST_BUN = process.execPath
-process.env.KEHIKOT_MODULES_DIR = join(SCRATCH, 'modules')
-process.env.PATH = '/usr/bin:/bin'
-/* The places outside the home folder (Homebrew's prefixes) are looked for under an empty folder of the test's own: a Mac with this agent installed there finds nothing. */
-const MACHINE = join(SCRATCH, 'machine')
-mkdirSync(MACHINE, { recursive: true })
-process.env.KEHIKOT_ANTIGRAVITY_ROOT = MACHINE
-/* No host: a test that wants one stands one in. Port 9 refuses at once. */
-process.env.KEHIKOT_ORIGINS = 'http://127.0.0.1:9'
-delete process.env.KEHIKOT_ANTIGRAVITY_INSTALL_LINE
-delete process.env.KEHIKOT_ANTIGRAVITY_QUIET_MS
+isolatedMachine(SCRATCH, process.env, join, mkdirSync, 'KEHIKOT_ANTIGRAVITY', process.execPath)
 for (const name of ['ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_PROJECT_ID']) delete process.env[name]

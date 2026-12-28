@@ -1,8 +1,7 @@
+import { capabilityCache, helpProbe, installerPath, machinePath, runnable, sessionEnvironment, findProgram } from 'kehikot-agent-kit/record/program-discovery'
 import { execFile } from 'node:child_process'
-import { accessSync, constants, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
-import { askedHosts, LAUNCH_SECRET_ENV, launchKeyOf, personEnv } from 'kehikot-module-protocol/serve'
+import { join } from 'node:path'
 import { SPACE_RUN_MODES } from './settings.ts'
 import { type Found, type Able } from './programTypes.ts'
 
@@ -34,7 +33,7 @@ export function agyHome(env: NodeJS.ProcessEnv = process.env): string {
  */
 function onThisMachine(env: NodeJS.ProcessEnv, path: string): string {
   const root = env.KEHIKOT_ANTIGRAVITY_ROOT ?? process.env.KEHIKOT_ANTIGRAVITY_ROOT
-  return root ? join(root, path) : path
+  return machinePath(root, path)
 }
 
 function usualDirs(env: NodeJS.ProcessEnv): string[] {
@@ -44,31 +43,13 @@ function usualDirs(env: NodeJS.ProcessEnv): string[] {
 
 /** PATH with the usual places added after it, so `curl` and `bash` are found under the desktop app's thin one. */
 export function installPath(env: NodeJS.ProcessEnv): string {
-  const dirs = [...(env.PATH ?? '').split(delimiter).filter(Boolean), ...usualDirs(env), '/usr/bin', '/bin']
-  return [...new Set(dirs)].join(delimiter)
+  return installerPath(env, usualDirs(env))
 }
 
-export function runnable(file: string): boolean {
-  try {
-    if (!statSync(file).isFile()) return false
-    accessSync(file, constants.X_OK)
-    return true
-  } catch {
-    return false
-  }
-}
+export { runnable }
 
 export function find(env: NodeJS.ProcessEnv = process.env): Found {
-  const looked: string[] = []
-  const usual = usualDirs(env)
-  const dirs = [...(env.PATH ?? '').split(delimiter).filter(Boolean), ...usual]
-  for (const dir of dirs) {
-    if (looked.includes(dir)) continue
-    looked.push(dir)
-    const file = join(dir, BINARY)
-    if (runnable(file)) return { file, looked, usual }
-  }
-  return { file: null, looked, usual }
+  return findProgram(BINARY, env, usualDirs(env))
 }
 
 /**
@@ -124,33 +105,20 @@ export function spaceRunFlags(mode: string, able: Pick<Able, 'modes'>): string[]
   return ['--mode', mode]
 }
 
-const able = new Map<string, Able>()
+const capabilities = capabilityCache<Able>()
 
 /**
  * What the program prints for a command that only answers, read through a real pipe, whole.
  * Standard input closed; `''` for anything that went wrong.
  */
-function answered(file: string, args: readonly string[], env?: NodeJS.ProcessEnv): Promise<string> {
-  return new Promise((done) => {
-    const child = execFile('/bin/sh', ['-c', '"$0" "$@" </dev/null 2>&1 | /bin/cat', file, ...args], { timeout: 8000, maxBuffer: 16 * 1024 * 1024, ...(env ? { env } : {}) }, (error, stdout) =>
-      done(error ? '' : String(stdout ?? '')),
-    )
-    child.on('error', () => done(''))
-  })
-}
+const answered = helpProbe((args, options, done) => execFile('/bin/sh', args, options, done), true)
 
 /**
  * Whether this copy has what is used, asked once per binary per build. A copy whose help cannot be
  * read at all is NOT called too old: nothing was learned, and nothing extra is passed either.
  */
 export async function supports(file: string): Promise<Able> {
-  let stamp = file
-  try {
-    stamp = `${file}@${statSync(file).mtimeMs}`
-  } catch {
-    /* Gone between being found and being asked. */
-  }
-  const known = able.get(stamp)
+  const { known, remember } = capabilities(file)
   if (known) return known
   const help = await answered(file, ['--help'], environment())
   let said: Able
@@ -160,7 +128,7 @@ export async function supports(file: string): Promise<Able> {
     const kit = ADD_DIR.test(help)
     said = { ok: missing === null, missing, tells: kit, lists: true, names: false, configures: kit, plugins: kit, backgrounds: false, settings: SETTINGS_FLAG.test(help), reads: READS.every((one) => one.test(help)), modes: agentModes(help) }
   }
-  able.set(stamp, said)
+  remember(said)
   return said
 }
 
@@ -189,13 +157,7 @@ const NESTED = [
  * command or question out of the reports: only the state is read.
  */
 export function environment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = personEnv(env)
-  for (const name of NESTED) delete out[name]
-  /* The launch key, for the session's hook scripts and env-var door configs: the one this module was started
-     with, else the host's (`launchKeyOf`, as `launchKey` in doorConfig.ts), so a session started before the host
-     asks for it still carries it once it does. None from a host that keeps none. */
-  const key = launchKeyOf(askedHosts(env)[0], env)
-  if (key) out[LAUNCH_SECRET_ENV] = key
+  const out = sessionEnvironment(env, NESTED)
   out.AGY_CLI_OSC7501 = 'on'
   out.AGY_CLI_OSC7501_MESSAGES = 'brief'
   return out

@@ -1,6 +1,4 @@
-
-import { issuePlaceToken } from 'kehikot-module-protocol/serve'
-import { answerHere } from 'kehikot-agent-kit/serve/here'
+import { moduleHere, type HereNeeds as Needs, runningFolder } from 'kehikot-agent-kit/serve/here'
 
 import { freshToken } from './doorConfig.ts'
 import { placeOf, projectIdAt, rememberPlaced, type Showing } from './live.ts'
@@ -8,7 +6,7 @@ import { ID } from './manifest.ts'
 import { placeKey } from './place.ts'
 import { placeSpace } from './spaces.ts'
 import { hasRecord, type Program } from './program.ts'
-import { assign, disconnect, homeOf, isDetached, ownOf, projectRoot, readPlaces, tokenFor, type NamedPlace, type Places } from './record.ts'
+import * as record from './record.ts'
 
 /**
  * `/kehikot-here`: a person types it in an Antigravity conversation, and that conversation is
@@ -48,38 +46,12 @@ import { assign, disconnect, homeOf, isDetached, ownOf, projectRoot, readPlaces,
  * somebody assigns it again.
  */
 
-export interface HereNeeds {
-  program: Program
-  /** The places pages have on screen in a project, latest first (`Runs.showingIn`). */
-  showingIn(projectPath: string): Showing[]
-  /** The projects this server knows: where a record is looked for when the program cannot be asked. */
-  knownProjects(): string[]
-  /**
-   * Whether the host holds a folder as a project; `null` when no host answered in time (busy or restarting,
-   * Jalez/kehikko#629) — which says nothing about the folder, and is never said as "not a project".
-   */
-  hostHas(folder: string): Promise<boolean | null>
-  /** The record changed under this project: the lists are said again, and the page on `assigned`'s place puts it on screen. */
-  told(projectPath: string, assigned?: { key: string; session: string }): void
-  env?: NodeJS.ProcessEnv
-}
+export type HereNeeds = Needs<Program, Showing, NodeJS.ProcessEnv>
 
-/**
- * Where a conversation is running, as the program says — the folder of an agy process started on it
- * by id (`active` in program.ts) — or else the folder the skill said it runs in (`$PWD` of the
- * command the CLI ran), for a conversation this computer has a record of (`hasRecord`). The CLI
- * keeps no lock that says which process holds a conversation opened another way, so the claimed
- * folder is believed only as far as the rest of `here` checks it: a project the host holds.
- */
 async function folderOf(id: string, claimed: string, needs: HereNeeds): Promise<{ folder: string; via: 'running' | 'claimed' } | null> {
   const found = needs.program.find(needs.env)
-  if (found.file && (await needs.program.supports(found.file)).lists) {
-    const running = await needs.program.active(found.file, needs.env)
-    if (running.known) {
-      const it = running.active.find((one) => one.session === id)
-      if (it?.cwd) return { folder: it.cwd, via: 'running' }
-    }
-  }
+  const running = await runningFolder(id, found, needs)
+  if (running) return running
   if (!claimed.startsWith('/') || claimed.length > 4096 || /[\u0000-\u001f]/.test(claimed)) return null
   return hasRecord(id, needs.env) ? { folder: claimed, via: 'claimed' } : null
 }
@@ -90,35 +62,14 @@ async function folderOf(id: string, claimed: string, needs: HereNeeds): Promise<
  * conversation runs (`folderOf`) and this module's record.
  */
 export function here(id: string, say: string, needs: HereNeeds, claimed = ''): Promise<string> {
-  return answerHere<NamedPlace, Places['places'][string], Places>(id, say, {
+  return moduleHere<record.NamedPlace, record.Places['places'][string], record.Places>(id, say, needs, {
     words: {
       command: '/kehikot-here',
       aConversation: 'an Antigravity conversation',
       aContainer: 'an Antigravity container',
       notFound: 'This computer has no record of this Antigravity conversation',
     },
-    isId: (one) => needs.program.isId(one),
     where: (one) => folderOf(one, claimed, needs),
-    projectRoot,
-    hostHas: (folder) => needs.hostHas(folder),
-    readPlaces,
-    showingIn: (project) => needs.showingIn(project),
-    placeOf,
-    placeKey,
-    placeSpace,
-    homeOf,
-    ownOf,
-    isDetached,
-    assign: (project, place, one, options) => assign(project, place, one, options),
-    disconnect: (project, one) => disconnect(project, one),
-    told: (project, assigned) => needs.told(project, assigned),
-    issueKey: async (project, one, kehikko) => {
-      const token = tokenFor(project, one, freshToken)
-      if (!token) return null
-      const issued = await issuePlaceToken({ module: ID, token, project, projectId: await projectIdAt(project), kehikko })
-      /* So its tell_finished, with this key, finds it (protocol 2.99.0). */
-      if (issued) rememberPlaced(token, project)
-      return issued ? token : null
-    },
+    module: ID, record, freshToken, projectIdAt, rememberPlaced, placeOf, placeKey, placeSpace,
   })
 }

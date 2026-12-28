@@ -1,4 +1,5 @@
-import { AGENT_DEFAULTS, agentSettingFields, agentSettingIssue, agentSettingsOf, modelIssue, type AgentSettings } from 'kehikot-agent-kit/serve/settings'
+import { settingsReader, spaceRunField } from 'kehikot-agent-kit/serve/settings-reader'
+import { AGENT_DEFAULTS, agentSettingFields, modelIssue, type AgentSettings } from 'kehikot-agent-kit/serve/settings'
 import { KEHIKOT_DIR, settingsDeclarationSchema, type SettingField } from 'kehikot-module-protocol'
 
 import { foldersIssue, foldersOf } from './folders.ts'
@@ -86,20 +87,16 @@ export const SETTINGS: SettingField[] = agentSettingFields(
       personOnly: true,
     },
     /* Right after the Agent mode it stands in for, among the module's own (the kit keeps the folders and the protocol's three last). */
-    {
-      key: 'spaceRunMode',
-      label: 'Permission mode for runs that spaces start',
+    spaceRunField({
       description:
         'For conversations Kehikot starts for a space, never for ones you open. Nobody is watching those, so a permission question stops one until somebody answers it. A run that only reads stays read-only whatever this says. Applies when a run starts or resumes.',
-      type: 'choice',
       choices: [
         { value: SPACE_RUN_YOURS, label: 'Your default: asks as the Agent mode above says, so it usually stalls' },
         { value: 'auto', label: 'Auto: sandboxed, works without asking; asks before irreversible commands' },
         { value: 'accept-edits', label: 'Accept edits: edits freely; asks before every command, so it stalls' },
       ],
       default: 'auto',
-      personOnly: true,
-    },
+    }),
   ]),
 )
 
@@ -113,15 +110,7 @@ export interface Settings extends AgentSettings {
 
 export const DEFAULTS: Settings = { resumeCutOff: AGENT_DEFAULTS.resumeCutOff, model: AGENT_DEFAULTS.model, effort: 'default', mode: 'default', folders: [], wakeOnMessages: AGENT_DEFAULTS.wakeOnMessages, actOnMessages: AGENT_DEFAULTS.actOnMessages, remindTurnEnd: AGENT_DEFAULTS.remindTurnEnd, spaceRunMode: 'auto' }
 
-/** Why `value` cannot be setting `key`, or null: the kit's one check (a model name as every agent module takes one, "Gemini 3.8 Flash (High)" included), the folders by `foldersIssue`. */
-export function settingIssue(key: string, value: unknown): string | null {
-  return agentSettingIssue(SETTINGS, key, value, foldersIssue)
-}
-
-/** Settings off a file, each value the default where the file says nothing it could be; folders by spelling only. */
-export function settingsOf(raw: unknown): Settings {
-  return agentSettingsOf(raw, SETTINGS, foldersOf, DEFAULTS)
-}
+export const { settingIssue, settingsOf } = settingsReader(SETTINGS, DEFAULTS, foldersIssue, foldersOf)
 
 /**
  * The arguments a project's settings give a session started or resumed here: `--model`, `--effort`
