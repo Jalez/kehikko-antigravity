@@ -13,4 +13,4 @@ export const {
   unassigned, ignore, born, assign, sighted, tokenFor,
   detach, disconnect, note, markSession, markSessions, readsOnly,
   startedForSpace, recordedFolder,
-} = sessionRecords(ID, { readPlaces, change }, { untitled: true })
+} = sessionRecords(ID, { readPlaces, change }, { retireIds: true, durableViews: true, untitled: true })
