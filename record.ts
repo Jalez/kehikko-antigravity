@@ -11,6 +11,6 @@ export const {
   sessionsAt, recordedIds, attach, rekey, follow, stayDetached,
   passToken, homeOf, placeAt, ownOf, isPlaceless, byToken,
   unassigned, ignore, born, assign, sighted, tokenFor,
-  detach, disconnect, note, markSession, markSessions, readsOnly,
+  detach, rename, disconnect, note, markSession, markSessions, readsOnly,
   startedForSpace, recordedFolder,
 } = sessionRecords(ID, { readPlaces, change }, { retireIds: true, durableViews: true, untitled: true })
