@@ -7,6 +7,7 @@ import { view } from './sessionListing.ts'
 
 export type { Rpc } from 'kehikot-agent-kit/serve/session-tools'
 export const mcp = sessionTools(view, theRuns, manifest, protocol, WHERE, {
+  messaging: { host: process.env.KEHIKOT_HOST, door: process.env.KEHIKOT_MESSAGE_DOOR },
   adopt: manifest.ADOPT_SENTENCE,
   guard: { scope: 'all', blocked: token => theRuns().switchedToken(token), message: 'Return to the original conversation before using its tools.' },
   details: '`runningElsewhere` is on a session an Antigravity process this module did not start holds open (a '
