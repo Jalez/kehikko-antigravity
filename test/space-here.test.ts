@@ -16,6 +16,8 @@ test('both connection commands advertise and serve this provider’s guarded tra
     expect(served?.name).toBe(name)
     expect(skillTextIssue(served!.text, name)).toBeNull()
     expect(served!.text).toContain('Only a person runs it, by typing /' + name)
+    expect(served!.text).toContain('disconnect this conversation while keeping its history')
+    if (name === SPACE_HERE) expect(served!.text).not.toContain('/kehikot-here')
     expect(served!.text).toContain('ANTIGRAVITY_CONVERSATION_ID')
   }
 })
