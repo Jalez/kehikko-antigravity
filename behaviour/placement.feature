@@ -2,7 +2,7 @@
 @world:security
 Feature: A conversation is placed only by the person or by Kehikot
   Only Kehikot's own server may find a conversation or file it under a space through the module, and it never takes
-  one filed under another space. /kehikot-here believes only a conversation Antigravity says is running, or one this
+  one filed under another space. /space-here believes only a conversation Antigravity says is running, or one this
   computer has a record of, in a project Kehikot holds. A conversation speaks only with its own key.
 
   Scenario: Only Kehikot may file a conversation through the module
@@ -27,17 +27,17 @@ Feature: A conversation is placed only by the person or by Kehikot
     Then the module answers that it is elsewhere
     And "Plan the login" is filed under "Auth"
 
-  Scenario: /kehikot-here refuses a conversation nothing has seen
+  Scenario: /space-here refuses a conversation nothing has seen
     Given the person has "Auth" on screen
     And a conversation "Draft the docs" that Antigravity does not list, and this computer has no record of
-    When "Draft the docs" types /kehikot-here
+    When "Draft the docs" types /space-here
     Then it is told: "This computer has no record of this Antigravity conversation, so nothing was assigned"
     And "Draft the docs" is filed under no space
 
-  Scenario: /kehikot-here refuses a conversation in a folder Kehikot does not hold
+  Scenario: /space-here refuses a conversation in a folder Kehikot does not hold
     Given the person has "Auth" on screen
     And Antigravity runs "Draft the docs" in the project
-    When "Draft the docs" types /kehikot-here in a folder Kehikot does not hold as a project
+    When "Draft the docs" types /space-here in a folder Kehikot does not hold as a project
     Then it is told: "which is not a project in Kehikot, so nothing was assigned"
     And "Draft the docs" is filed under no space
 

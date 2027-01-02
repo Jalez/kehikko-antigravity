@@ -1,7 +1,7 @@
 import { securityStepsFor } from 'kehikot-agent-kit/behaviour/security-steps'
 import type { SecurityWorld } from './security-world.ts'
 
-export const securitySteps = securityStepsFor<SecurityWorld>('/kehikot-here', define => {
+export const securitySteps = securityStepsFor<SecurityWorld>('/space-here', define => {
   define('the module writes the doors Kehikot hands a conversation', (w) => w.writesDoors())
   define('every door carries the launch key', (w) => w.doorsCarryKey())
   define('only the person can read the file they are written in', (w) => w.doorsOnlyThePersons())

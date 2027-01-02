@@ -1,3 +1,4 @@
+import { spaceHereCommand } from 'kehikot-agent-kit/page/space-here'
 import { moduleHere, type HereNeeds as Needs, runningFolder } from 'kehikot-agent-kit/serve/here'
 
 import { freshToken } from './doorConfig.ts'
@@ -64,7 +65,7 @@ async function folderOf(id: string, claimed: string, needs: HereNeeds): Promise<
 export function here(id: string, say: string, needs: HereNeeds, claimed = ''): Promise<string> {
   return moduleHere<record.NamedPlace, record.Places['places'][string], record.Places>(id, say, needs, {
     words: {
-      command: '/kehikot-here',
+      command: spaceHereCommand('/'),
       aConversation: 'an Antigravity conversation',
       aContainer: 'an Antigravity container',
       notFound: 'This computer has no record of this Antigravity conversation',
