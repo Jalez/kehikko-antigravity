@@ -15,7 +15,7 @@
             "token": "fixture-0",
             "id": "a1",
             "label": "Write the intro",
-            "group": "This kehikko’s conversation",
+            "group": "This space’s conversation",
             "detail": "working · 5 min ago"
           },
           {
@@ -104,7 +104,7 @@
             "token": "fixture-0",
             "id": "a1",
             "label": "Write the intro",
-            "group": "This kehikko’s conversation",
+            "group": "This space’s conversation",
             "detail": "working · 5 min ago"
           },
           {
@@ -124,7 +124,7 @@
             "id": "not-connected",
             "label": "New conversation",
             "group": "Other conversations here",
-            "detail": "new · joins this kehikko once you say something"
+            "detail": "new · joins this space once you say something"
           }
         ],
         "value": "not-connected"
@@ -148,18 +148,18 @@
       {
         "kind": "text",
         "id": "unconnected",
-        "text": "A new Antigravity conversation: it becomes this kehikko’s own once you say something in it. For one started elsewhere, …",
-        "tooltip": "A new Antigravity conversation: it becomes this kehikko’s own once you say something in it. For one started elsewhere, type /kehikot-here in it."
+        "text": "A new Antigravity conversation: it becomes this space’s own once you say something in it. For one started elsewhere, ty…",
+        "tooltip": "A new Antigravity conversation: it becomes this space’s own once you say something in it. For one started elsewhere, type /space-here in it."
       },
       {
         "kind": "run",
         "id": "copy-here",
-        "label": "Copy /kehikot-here",
+        "label": "Copy /space-here",
         "align": "end",
         "copy": {
-          "plain": "/kehikot-here"
+          "plain": "/space-here"
         },
-        "tooltip": "Copy /kehikot-here, to type in the conversation you want here"
+        "tooltip": "Copy /space-here, to type in the conversation you want here"
       }
     ],
     "state": true
@@ -180,7 +180,7 @@
             "token": "fixture-0",
             "id": "a1",
             "label": "Write the intro",
-            "group": "This kehikko’s conversation",
+            "group": "This space’s conversation",
             "detail": "working · 5 min ago"
           },
           {
@@ -206,7 +206,7 @@
       {
         "kind": "run",
         "id": "make-own",
-        "label": "Make this the kehikko’s own",
+        "label": "Make this the space’s own",
         "icon": "check"
       },
       {
