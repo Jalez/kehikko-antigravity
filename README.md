@@ -1,5 +1,7 @@
 # Antigravity
 
+Type `/space-here` to connect a conversation to the space shown in Kehikot. The legacy `/kehikot-here` spelling is still available.
+
 A terminal holding the Antigravity CLI (`agy`) session that belongs to the place you are looking at.
 
 Port **8120**. `kehikot.antigravity`. The sibling of the Codex and Claude modules
@@ -54,7 +56,7 @@ The session's state also comes, without any configuration, from **OSC 7501**: th
 | Per-run hooks, trusted per run | `.agents/hooks.json` in the same folder; events `SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse`, `PostToolUse`, `Stop` | **done** — *documented, not measured*. Third-party notes say workspace hooks need the folder trusted (`trustedWorkspaces`); this module does not set that (it would replace the person's list for the session) |
 | SessionStart / UserPromptSubmit context (`additionalContext`) | `SessionStart` and `PreInvocation` hooks returning `injectSteps: [{ systemMessage: { systemMessage } }]` (persists across turns) | **done** — same protocol `sessionNotes` words; `PreInvocation` runs before every model call, so the notes ask is idempotent (nothing when nothing changed) |
 | Skills (`~/.agents/skills` + `skills.config` off-switch) | `.agents/skills/<name>/SKILL.md` in the session's own workspace folder: **per session**, nothing user-wide | **done, better** — no global install, no marker, no off-switch needed |
-| `$kehikot-here` | `/kehikot-here`, with `$ANTIGRAVITY_CONVERSATION_ID` and `$PWD` | **done** — the variable is in the binary, *not measured*; the folder is a claim, believed only for a conversation this computer has (`brain/<id>/`) in a project the host holds |
+| `$space-here` | `/space-here`, with `$ANTIGRAVITY_CONVERSATION_ID` and `$PWD` | **done** — the variable is in the binary, *not measured*; the folder is a claim, believed only for a conversation this computer has (`brain/<id>/`) in a project the host holds |
 | Working / needs you / finished | OSC 7501 (`working`, `blocked`, `done`); hooks (`PreInvocation`, `PreToolUse` of `ask_question`, `Stop`); status line `tool_confirmation_pending` | **done** — permission prompts are seen (OSC `blocked:permission`, status line), which Codex needed `PermissionRequest` for |
 | Inbox rule (empty conversation never needs-you, `since` stable, `onOpened`) | unchanged (`needsYou`, `entered`, `hadTurn`) | **done** |
 | Interrupt | `Stop` with `terminationReason: USER_CANCELED`; OSC `done` | **done** |
@@ -70,7 +72,7 @@ The session's state also comes, without any configuration, from **OSC 7501**: th
 | The reminder after a stall (protocol 2.56.0, `shouldRemind`) | in place of sending it back: the protocol's one fixed line typed at the idle prompt 20 s after an undeclared end (`remindStalls`), once a turn, never twice without the person's prompt between, never after they typed or sent anything, never into a question; behind "Remind the agent to say how its turn ended" (on by default) and "Messages wake an idle session" | **done** |
 | Context meter (transcript `token_count`) | status line JSON: `context_window.used_percentage`, `context_window_size`, `current_usage`, `model.display_name`, `cost.total_usd` (estimate) | **done**, only while the session runs. No compaction count or point (not said) |
 | Labels (first prompt from transcript) | status line `conversation_title` | **done** — transcript format not documented, never parsed |
-| Project's other conversations (Connect menu) | the CLI's list is not readable (records undocumented) | **adapted** — only conversations this module or `/kehikot-here` recorded |
+| Project's other conversations (Connect menu) | the CLI's list is not readable (records undocumented) | **adapted** — only conversations this module or `/space-here` recorded |
 | Open in another process (lock files + `lsof`) | no lock; `ps` finds `agy --conversation <id>` processes, `lsof -d cwd` their folder | **partial** — a conversation opened with `-c` or `/resume` is not seen |
 | Cut off by a restart | the record's `working` mark, kept only for a session this module's process holds | **done**; transcript not read (`midTurn` finds nothing). The line goes when the person types here or the conversation goes to work more than 30 seconds after it |
 | Compact / Clear | `/compact` (documented); `/clear` (in the binary, *not measured*) | **done**, on a press, only at the prompt |
@@ -94,7 +96,7 @@ live in the OS keyring; none were read.
   first turn and that kehikko's own when it had none, with nothing typed. That holds at any container
   size: in a box too small for a terminal the session is started behind the tile all the same, and
   until it is spoken to the bar above it says it becomes the kehikko's own rather than that nothing is
-  connected. `/kehikot-here` is only for a conversation started elsewhere.
+  connected. `/space-here` is only for a conversation started elsewhere.
 - **After a restart**, the space reopens its attached conversation by ID. If it cannot
   be restored, retry or disconnect the stale attachment from the space. This keeps
   the conversation history in Antigravity. If several conversations are attached,
@@ -103,7 +105,7 @@ live in the OS keyring; none were read.
   conversation on screen ("Conversation: Fix login bug"), with this kehikko's own and the other
   conversations here under their headings, each with what it is doing in words and when it was last
   active, then "New conversation" and "Disconnect this conversation". Nothing from another place, and no
-  Go menu. Not confirmed, and no agent may press any of them. A disconnected conversation stays off every place until a person connects it again, and `/kehikot-here off` disconnects the conversation it is typed in.
+  Go menu. Not confirmed, and no agent may press any of them. A disconnected conversation stays off every place until a person connects it again, and `/space-here off` disconnects the conversation it is typed in.
 - **It knows where it is.** At a new conversation's start, and at the first model call of a process
   that has told it nothing yet, the protocol's `sessionNotes`, word for word what a Claude or Codex
   conversation on the same kehikko is told, plus its skills as `/name` entries; before later model
@@ -127,7 +129,7 @@ live in the OS keyring; none were read.
   you**, *warn*, **○ Finished**), its title and what it is besides this module's own (*background*,
   *copy*), said in the chooser only as *(running elsewhere)* — so a container folded to its header
   and footer still says what is going on. The strips the page drew above the terminal are the
-  footer's too: "No conversation is connected…" with **Copy /kehikot-here** beside it, a run the app
+  footer's too: "No conversation is connected…" with **Copy /space-here** beside it, a run the app
   copies inside the person's click (`copy`, protocol 2.40.0; an app that does not copy keeps the
   page's own bar, where the click is), and "Disconnected …" with **Dismiss**. The header keeps only
   what sets the module up or starts something: the conversation chooser (with New conversation and
@@ -149,7 +151,7 @@ live in the OS keyring; none were read.
   status line given with `--settings` runs, that `ANTIGRAVITY_CONVERSATION_ID` reaches commands.
   If the hooks do not load, state still comes from OSC 7501 and the conversation id from the
   status line; the notes and doors would not reach the session.
-- Conversations started outside Kehikot are not listed until `/kehikot-here` is typed in them.
+- Conversations started outside Kehikot are not listed until `/space-here` is typed in them.
 - No meter for a session that is not running; no compaction history.
 - No subagent research items.
 

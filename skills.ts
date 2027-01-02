@@ -1,3 +1,4 @@
+import { SPACE_HERE, LEGACY_SPACE_HERE } from 'kehikot-agent-kit/page/space-here'
 import { moduleSkills, includeSavedSkills, savedSkill, type GatherOptions as CommonOptions, type SkillSource, type GatheredSkill } from 'kehikot-agent-kit/serve/skill-discovery'
 import { removeKit, sessionFolder, sweepSessionFolders, writeUnguarded as writeLine, writeContextHook as installHook, skillReader } from 'kehikot-agent-kit/record/skill-files'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -11,6 +12,9 @@ import { PLACE_TOKEN } from './record.ts'
 import { stableAddress } from './restarted.ts'
 import { type AgySkill, forAntigravity, KEHIKKO_MODULE, KEHIKKO_BY, skillDeclarations, skillText, served } from './skillTemplates.ts'
 export { PLUGIN_DIR, ORIGIN_SLOT, LAUNCH_KEY_SLOT, launchKeyFile, VERSION_SLOT, serveFrom, servedOrigin, skillTemplate, KEHIKKO_MODULE, fill, skillText, skillDeclarations, skillAt, isSkillPath, type AgySkill, forAntigravity } from './skillTemplates.ts'
+
+/** Connection skills carry provider-specific commands and credentials. */
+const providerHereSkill = (name: string): boolean => name === SPACE_HERE || name === LEGACY_SPACE_HERE
 
 /* ------------------------------------------------------------------------ *
  * A session's folder: its skills, doors and hooks
@@ -91,6 +95,7 @@ export async function sessionKit(doors: readonly SessionDoor[], options: GatherO
 async function gatherSkills(doors: readonly SessionDoor[], options: GatherOptions, log: NonNullable<GatherOptions['log']>) {
   const found = new Map<string, Gathered>()
   const take = (name: string, one: { text: string; module: string; by: string }) => {
+    if (one.module !== ID && providerHereSkill(name)) return
     const had = found.get(name)
     if (had) {
       if (had.module !== one.module) log(`antigravity: skill ${name} from ${one.module} left out — this kehikko or another module already has one by that name`)
@@ -118,7 +123,7 @@ async function gatherSkills(doors: readonly SessionDoor[], options: GatherOption
 
   /* The skills the host keeps for every conversation: this module's own from here, every other's from the origin the host names. */
   const texts = await Promise.all(
-    (options.everywhere ?? []).map(async (one) => {
+    (options.everywhere ?? []).filter((one) => one.module === ID || !providerHereSkill(one.name)).map(async (one) => {
       if (one.module === ID) return { one, text: skillText(one.name) }
       if (found.get(one.name)?.module === one.module) return { one, text: null }
       return savedSkill(one, options, log, 'antigravity', 'left out')
